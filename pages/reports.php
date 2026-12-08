@@ -1,0 +1,9 @@
+<div class="page-header"><div><h1>Reports & analytics</h1><p>Operational trends and property-level performance summaries.</p></div><div class="page-actions"><button class="button secondary" type="button" data-toast="Report schedule created">Schedule</button><button class="button primary" type="button" data-toast="Report prepared">Generate report</button></div></div>
+<?php if (!$demo): ?>
+<div class="card panel"><span class="eyebrow">No data</span><h2>Analytics unavailable</h2><p>Connect the PHP/MySQL backend or open <a href="?page=reports&amp;demo=1"><strong>demo mode</strong></a>.</p></div>
+<?php else: ?>
+<div class="secondary-grid" style="margin-top:0">
+<section class="card panel"><div class="panel-header"><h2>Detection trends</h2><div class="segmented-control"><button class="active" type="button">7D</button><button type="button">30D</button></div></div><div class="chart-wrap"><?php foreach ([32,48,44,61,56,82,75] as $i=>$h): ?><div class="chart-column"><div class="chart-bar" style="height:<?= $h ?>%"></div><span><?= ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][$i] ?></span></div><?php endforeach;?></div></section>
+<section class="card panel"><div class="panel-header"><h2>Camera availability</h2><span class="status-pill online">96%</span></div><div class="property-list"><div class="property-row"><span class="property-icon"><?= icon('camera',18) ?></span><div><strong>Harbor Residence</strong><small>6 of 6 available</small></div><span class="status-pill online">100%</span></div><div class="property-row"><span class="property-icon"><?= icon('camera',18) ?></span><div><strong>Central Office</strong><small>8 of 8 available</small></div><span class="status-pill online">100%</span></div><div class="property-row"><span class="property-icon"><?= icon('camera',18) ?></span><div><strong>West Warehouse</strong><small>4 of 5 available</small></div><span class="status-pill warning">80%</span></div></div></section>
+</div>
+<?php endif; ?>

@@ -1,0 +1,271 @@
+CREATE DATABASE IF NOT EXISTS sentrix_ai
+    CHARACTER SET utf8mb4
+    COLLATE utf8mb4_unicode_ci;
+
+USE sentrix_ai;
+
+SET FOREIGN_KEY_CHECKS = 1;
+
+CREATE TABLE IF NOT EXISTS users (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    name VARCHAR(120) NOT NULL,
+    email VARCHAR(190) NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role ENUM('admin', 'operator', 'viewer') NOT NULL DEFAULT 'viewer',
+    status ENUM('active', 'invited', 'suspended') NOT NULL DEFAULT 'active',
+    email_verified_at DATETIME NULL,
+    last_login_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted_at DATETIME NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_users_email (email),
+    KEY idx_users_role_status (role, status),
+    KEY idx_users_deleted_at (deleted_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS properties (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    owner_user_id BIGINT UNSIGNED NOT NULL,
+    name VARCHAR(160) NOT NULL,
+    property_type ENUM('residential', 'commercial', 'institutional', 'other') NOT NULL DEFAULT 'commercial',
+    address VARCHAR(255) NULL,
+    timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
+    status ENUM('active', 'maintenance', 'inactive') NOT NULL DEFAULT 'active',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted_at DATETIME NULL,
+    PRIMARY KEY (id),
+    KEY idx_properties_owner (owner_user_id),
+    UNIQUE KEY uq_properties_owner_name (owner_user_id, name),
+    KEY idx_properties_status (status),
+    KEY idx_properties_deleted_at (deleted_at),
+    CONSTRAINT fk_properties_owner FOREIGN KEY (owner_user_id)
+        REFERENCES users (id) ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS property_members (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    property_id BIGINT UNSIGNED NOT NULL,
+    user_id BIGINT UNSIGNED NOT NULL,
+    permission_level ENUM('owner', 'manager', 'operator', 'viewer') NOT NULL DEFAULT 'viewer',
+    permissions JSON NULL,
+    invited_by BIGINT UNSIGNED NULL,
+    accepted_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_property_members_property_user (property_id, user_id),
+    KEY idx_property_members_user (user_id),
+    KEY idx_property_members_permission (permission_level),
+    CONSTRAINT fk_property_members_property FOREIGN KEY (property_id)
+        REFERENCES properties (id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_property_members_user FOREIGN KEY (user_id)
+        REFERENCES users (id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_property_members_invited_by FOREIGN KEY (invited_by)
+        REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS devices (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    property_id BIGINT UNSIGNED NOT NULL,
+    registered_by BIGINT UNSIGNED NULL,
+    name VARCHAR(160) NOT NULL,
+    external_device_key VARCHAR(190) NULL,
+    device_type ENUM('camera', 'sensor', 'gateway', 'other') NOT NULL DEFAULT 'camera',
+    model VARCHAR(120) NULL,
+    firmware_version VARCHAR(80) NULL,
+    connection_status ENUM('online', 'offline', 'degraded', 'unknown') NOT NULL DEFAULT 'unknown',
+    stream_url VARCHAR(1024) NULL,
+    last_seen_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted_at DATETIME NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_devices_external_key (external_device_key),
+    KEY idx_devices_property_status (property_id, connection_status),
+    KEY idx_devices_registered_by (registered_by),
+    KEY idx_devices_deleted_at (deleted_at),
+    CONSTRAINT fk_devices_property FOREIGN KEY (property_id)
+        REFERENCES properties (id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_devices_registered_by FOREIGN KEY (registered_by)
+        REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS events (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    property_id BIGINT UNSIGNED NOT NULL,
+    device_id BIGINT UNSIGNED NULL,
+    created_by BIGINT UNSIGNED NULL,
+    reviewed_by BIGINT UNSIGNED NULL,
+    event_type VARCHAR(80) NOT NULL,
+    severity ENUM('informational', 'low', 'warning', 'critical') NOT NULL DEFAULT 'informational',
+    source ENUM('physical_device', 'uploaded_image', 'demonstration', 'manual', 'api') NOT NULL,
+    external_reference VARCHAR(190) NULL,
+    title VARCHAR(190) NOT NULL,
+    description TEXT NULL,
+    ai_generated_summary TEXT NULL,
+    occurred_at DATETIME NOT NULL,
+    reviewed_at DATETIME NULL,
+    resolution_status ENUM('unreviewed', 'reviewing', 'resolved', 'dismissed') NOT NULL DEFAULT 'unreviewed',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_events_external_reference (external_reference),
+    KEY idx_events_property_occurred (property_id, occurred_at),
+    KEY idx_events_device_occurred (device_id, occurred_at),
+    KEY idx_events_severity_status (severity, resolution_status),
+    KEY idx_events_source_occurred (source, occurred_at),
+    KEY idx_events_reviewed_by (reviewed_by),
+    CONSTRAINT fk_events_property FOREIGN KEY (property_id)
+        REFERENCES properties (id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_events_device FOREIGN KEY (device_id)
+        REFERENCES devices (id) ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_events_created_by FOREIGN KEY (created_by)
+        REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_events_reviewed_by FOREIGN KEY (reviewed_by)
+        REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS event_images (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    event_id BIGINT UNSIGNED NULL,
+    device_id BIGINT UNSIGNED NULL,
+    uploaded_by BIGINT UNSIGNED NULL,
+    original_filename VARCHAR(255) NULL,
+    storage_path VARCHAR(1024) NOT NULL,
+    public_url VARCHAR(1024) NULL,
+    mime_type VARCHAR(100) NOT NULL,
+    file_size BIGINT UNSIGNED NOT NULL,
+    file_hash CHAR(64) NULL,
+    width INT UNSIGNED NULL,
+    height INT UNSIGNED NULL,
+    captured_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_event_images_hash (file_hash),
+    KEY idx_event_images_event (event_id),
+    KEY idx_event_images_device (device_id),
+    KEY idx_event_images_uploaded_by (uploaded_by),
+    CONSTRAINT fk_event_images_event FOREIGN KEY (event_id)
+        REFERENCES events (id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_event_images_device FOREIGN KEY (device_id)
+        REFERENCES devices (id) ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_event_images_uploaded_by FOREIGN KEY (uploaded_by)
+        REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS image_analyses (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    event_id BIGINT UNSIGNED NULL,
+    event_image_id BIGINT UNSIGNED NULL,
+    device_id BIGINT UNSIGNED NULL,
+    property_id BIGINT UNSIGNED NULL,
+    requested_by BIGINT UNSIGNED NULL,
+    gemini_model VARCHAR(120) NOT NULL,
+    status ENUM('queued', 'processing', 'completed', 'failed', 'cancelled') NOT NULL DEFAULT 'queued',
+    request_id VARCHAR(190) NULL,
+    description TEXT NULL,
+    person_count INT UNSIGNED NULL,
+    detected_objects JSON NULL,
+    confidence_values JSON NULL,
+    raw_response JSON NULL,
+    processing_error TEXT NULL,
+    requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    started_at DATETIME NULL,
+    completed_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_image_analyses_request_id (request_id),
+    KEY idx_image_analyses_event_status (event_id, status),
+    KEY idx_image_analyses_image_status (event_image_id, status),
+    KEY idx_image_analyses_property_completed (property_id, completed_at),
+    KEY idx_image_analyses_requested_by (requested_by),
+    CONSTRAINT fk_image_analyses_event FOREIGN KEY (event_id)
+        REFERENCES events (id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_image_analyses_image FOREIGN KEY (event_image_id)
+        REFERENCES event_images (id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_image_analyses_device FOREIGN KEY (device_id)
+        REFERENCES devices (id) ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_image_analyses_property FOREIGN KEY (property_id)
+        REFERENCES properties (id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_image_analyses_requested_by FOREIGN KEY (requested_by)
+        REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS alerts (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    event_id BIGINT UNSIGNED NULL,
+    property_id BIGINT UNSIGNED NOT NULL,
+    assigned_to BIGINT UNSIGNED NULL,
+    reviewed_by BIGINT UNSIGNED NULL,
+    severity ENUM('informational', 'low', 'warning', 'critical') NOT NULL DEFAULT 'informational',
+    title VARCHAR(190) NOT NULL,
+    message TEXT NULL,
+    delivery_status ENUM('pending', 'sending', 'delivered', 'failed', 'suppressed') NOT NULL DEFAULT 'pending',
+    review_status ENUM('unreviewed', 'acknowledged', 'resolved', 'dismissed') NOT NULL DEFAULT 'unreviewed',
+    acknowledged_at DATETIME NULL,
+    resolved_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_alerts_property_review (property_id, review_status),
+    KEY idx_alerts_event (event_id),
+    KEY idx_alerts_assigned_review (assigned_to, review_status),
+    KEY idx_alerts_severity_status (severity, delivery_status),
+    CONSTRAINT fk_alerts_event FOREIGN KEY (event_id)
+        REFERENCES events (id) ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_alerts_property FOREIGN KEY (property_id)
+        REFERENCES properties (id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_alerts_assigned FOREIGN KEY (assigned_to)
+        REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_alerts_reviewed_by FOREIGN KEY (reviewed_by)
+        REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS notification_logs (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    alert_id BIGINT UNSIGNED NULL,
+    recipient_user_id BIGINT UNSIGNED NULL,
+    channel ENUM('in_app', 'email', 'sms', 'push', 'webhook') NOT NULL,
+    recipient_address VARCHAR(255) NULL,
+    provider VARCHAR(80) NULL,
+    provider_message_id VARCHAR(190) NULL,
+    status ENUM('queued', 'sent', 'delivered', 'failed', 'bounced', 'suppressed') NOT NULL DEFAULT 'queued',
+    attempt_count INT UNSIGNED NOT NULL DEFAULT 0,
+    error_message TEXT NULL,
+    payload_snapshot JSON NULL,
+    queued_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    sent_at DATETIME NULL,
+    delivered_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_notification_logs_alert_status (alert_id, status),
+    KEY idx_notification_logs_recipient_status (recipient_user_id, status),
+    KEY idx_notification_logs_channel_status (channel, status),
+    KEY idx_notification_logs_provider_message (provider, provider_message_id),
+    CONSTRAINT fk_notification_logs_alert FOREIGN KEY (alert_id)
+        REFERENCES alerts (id) ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_notification_logs_recipient FOREIGN KEY (recipient_user_id)
+        REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS user_settings (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    user_id BIGINT UNSIGNED NOT NULL,
+    timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
+    theme ENUM('dark', 'light', 'system') NOT NULL DEFAULT 'dark',
+    email_notifications_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    push_notifications_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    critical_alert_sound_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    privacy_safe_thumbnails_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    notification_preferences JSON NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_user_settings_user (user_id),
+    CONSTRAINT fk_user_settings_user FOREIGN KEY (user_id)
+        REFERENCES users (id) ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
