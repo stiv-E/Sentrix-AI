@@ -18,10 +18,18 @@ function sentrixStoreUploadedImage(PDO $pdo, array $upload, ?int $userId, ?int $
         throw new LengthException('The image must be between 1 byte and 10 MB.');
     }
 
-    $mimeType = (new finfo(FILEINFO_MIME_TYPE))->file($upload['tmp_name']);
+    $tmpPath = $upload['tmp_name'];
+    $mimeType = (new finfo(FILEINFO_MIME_TYPE))->file($tmpPath);
     if (!is_string($mimeType) || !isset($allowedMimeTypes[$mimeType])) {
         throw new UnexpectedValueException('Only JPEG, PNG and WebP images are supported.');
     }
+
+    $imageBytes = file_get_contents($tmpPath);
+    if ($imageBytes === false) {
+        throw new RuntimeException('The uploaded image could not be read.');
+    }
+    $imageBase64 = base64_encode($imageBytes);
+    unset($imageBytes);
 
     $timestamp = null;
     if ($capturedAt !== null && $capturedAt !== '') {
@@ -33,7 +41,7 @@ function sentrixStoreUploadedImage(PDO $pdo, array $upload, ?int $userId, ?int $
         }
     }
 
-    $sha256 = hash_file('sha256', $upload['tmp_name']);
+    $sha256 = hash_file('sha256', $tmpPath);
     if (!is_string($sha256)) {
         throw new RuntimeException('The uploaded image could not be verified.');
     }
@@ -48,7 +56,7 @@ function sentrixStoreUploadedImage(PDO $pdo, array $upload, ?int $userId, ?int $
 
     $storedPath = rtrim($uploadDirectory, DIRECTORY_SEPARATOR)
         . DIRECTORY_SEPARATOR . $sha256 . '.' . $allowedMimeTypes[$mimeType];
-    if (!is_file($storedPath) && !move_uploaded_file($upload['tmp_name'], $storedPath)) {
+    if (!is_file($storedPath) && !move_uploaded_file($tmpPath, $storedPath)) {
         throw new RuntimeException('The uploaded image could not be stored securely.');
     }
 
@@ -86,6 +94,7 @@ function sentrixStoreUploadedImage(PDO $pdo, array $upload, ?int $userId, ?int $
         'path' => $storedPath,
         'hash' => $sha256,
         'mime_type' => $mimeType,
+        'base64_data' => $imageBase64,
         'captured_at' => $timestamp,
     ];
 }

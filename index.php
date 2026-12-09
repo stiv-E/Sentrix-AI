@@ -188,6 +188,7 @@ $pageTitle = $navItems[$page][0];
         </form>
     </div>
 
+    <script src="assets/js/analyst-chat.js"></script>
     <script src="assets/js/app.js"></script>
 </body>
 </html>

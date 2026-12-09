@@ -64,4 +64,20 @@
             profileButton?.setAttribute('aria-expanded', 'false');
         }
     });
+
+    document.addEventListener('submit', (event) => {
+        const form = event.target;
+        if (!(form instanceof HTMLFormElement) || form.matches('#aiUploadForm, [data-analyst-chat-form]')) return;
+        if (form.dataset.submitting === 'true') {
+            event.preventDefault();
+            return;
+        }
+
+        const button = event.submitter || form.querySelector('button[type="submit"], input[type="submit"]');
+        if (!button || button.disabled) return;
+        form.dataset.submitting = 'true';
+        button.disabled = true;
+        button.classList.add('is-loading');
+        button.setAttribute('aria-busy', 'true');
+    }, true);
 })();

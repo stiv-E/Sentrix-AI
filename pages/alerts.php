@@ -199,6 +199,15 @@ try {
     $queryFailed = true;
 }
 $alertSeverityClasses = ['critical' => 'critical', 'high' => 'critical', 'medium' => 'warning', 'low' => '', 'informational' => 'online'];
+$alertCounts = ['unreviewed' => 0, 'acknowledged' => 0, 'critical' => 0];
+foreach ($alerts as $alertSummary) {
+    if (isset($alertCounts[$alertSummary['review_status']])) {
+        $alertCounts[$alertSummary['review_status']]++;
+    }
+    if (in_array($alertSummary['severity'], ['critical', 'high'], true)) {
+        $alertCounts['critical']++;
+    }
+}
 ?>
 <div class="page-header"><div><h1>Alerts</h1><p>Configure evidence-based alert rules and review notification records.</p></div></div>
 <?php if ($actionMessage !== ''): ?><div class="card panel <?= $actionFailed ? 'auth-error' : '' ?>" role="status"><?= htmlspecialchars($actionMessage, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
@@ -220,6 +229,11 @@ $alertSeverityClasses = ['critical' => 'critical', 'high' => 'critical', 'medium
 <?php if ($queryFailed): ?>
     <div class="card panel"><span class="eyebrow">Data unavailable</span><h2>Alert records could not be loaded</h2><p>Check that the latest database migrations are applied and review the application error log.</p></div>
 <?php else: ?>
+    <div class="metric-grid alert-metrics">
+        <article class="card metric-card"><div class="metric-card-top"><span>Awaiting review</span><span class="status-pill warning">Unreviewed</span></div><strong class="metric-value"><?= (int) $alertCounts['unreviewed'] ?></strong><span class="metric-meta">Require operator attention</span></article>
+        <article class="card metric-card"><div class="metric-card-top"><span>Acknowledged</span><span class="status-pill online">In progress</span></div><strong class="metric-value"><?= (int) $alertCounts['acknowledged'] ?></strong><span class="metric-meta">Assigned for follow-up</span></article>
+        <article class="card metric-card"><div class="metric-card-top"><span>High priority</span><span class="status-pill critical">High / critical</span></div><strong class="metric-value"><?= (int) $alertCounts['critical'] ?></strong><span class="metric-meta">Across the current alert list</span></article>
+    </div>
     <section class="card panel" style="margin-top:16px">
         <div class="panel-header"><h2>Configured rules</h2></div>
         <?php if (!$rules): ?><p class="empty-state">No alert rules are configured. New detections will be recorded as informational events only.</p><?php else: ?>
@@ -261,11 +275,13 @@ $alertSeverityClasses = ['critical' => 'critical', 'high' => 'critical', 'medium
                                 <select name="review_status" aria-label="Alert response"><option value="acknowledged">Acknowledge</option><option value="resolved">Resolve</option><option value="dismissed">Dismiss</option></select>
                                 <button class="text-button" type="submit">Record</button>
                             </form>
-                        <?php else: ?>—<?php endif; ?>
+                            <button class="text-button analyst-alert-button" type="button" data-analyst-alert-id="<?= (int) $alert['id'] ?>">Ask analyst</button>
+                        <?php else: ?><button class="text-button analyst-alert-button" type="button" data-analyst-alert-id="<?= (int) $alert['id'] ?>">Ask analyst</button><?php endif; ?>
                     </td>
                 </tr>
             <?php endforeach; ?>
             </tbody></table></div>
         <?php endif; ?>
     </section>
+    <?php include __DIR__ . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'analyst_chat.php'; ?>
 <?php endif; ?>

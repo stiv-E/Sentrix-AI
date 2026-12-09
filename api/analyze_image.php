@@ -10,6 +10,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPAR
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'GeminiService.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'ImageStorage.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'SecurityAnalysis.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'EvidenceLinks.php';
 sentrixStartSession();
 
 function respond(int $status, array $payload): never
@@ -58,7 +59,8 @@ try {
     );
     $analysisId = (int) $pdo->lastInsertId();
 
-    $result = (new GeminiService())->analyzeImage($image['path'], $image['mime_type']);
+    $result = (new GeminiService())->analyzeImage($image['path'], $image['mime_type'], $image['base64_data']);
+    unset($image['base64_data']);
     $analysis = $result['analysis'];
     $category = sentrixClassifyImageAnalysis($analysis);
 
@@ -84,10 +86,19 @@ try {
         ]
     );
 
+    $previewUrl = null;
+    try {
+        $previewUrl = sentrixCreateEvidenceUrl((int) $image['id']);
+    } catch (RuntimeException $exception) {
+        error_log('SENTRIX signed preview URL unavailable: ' . $exception->getMessage());
+    }
+
     respond(200, [
         'success' => true,
         'source' => 'real_api',
         'analysis_id' => $analysisId,
+        'image_id' => $image['id'],
+        'preview_url' => $previewUrl,
         'model' => $result['model'],
         'analysis' => array_merge($analysis, [
             'category' => $category,

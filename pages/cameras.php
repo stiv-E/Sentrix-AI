@@ -85,6 +85,11 @@ try {
     $queryFailed = true;
 }
 $deviceStatusClasses = ['online' => 'online', 'offline' => 'critical', 'degraded' => 'warning', 'unknown' => 'warning'];
+$deviceCounts = ['online' => 0, 'offline' => 0, 'degraded' => 0, 'unknown' => 0];
+foreach ($devices as $device) {
+    $deviceStatus = (string) $device['connection_status'];
+    $deviceCounts[$deviceStatus] = ($deviceCounts[$deviceStatus] ?? 0) + 1;
+}
 ?>
 <div class="page-header"><div><h1>Cameras &amp; devices</h1><p>Register ESP32 cameras and view their latest reported connection status.</p></div></div>
 <?php if ($deviceSetup): ?>
@@ -109,6 +114,13 @@ $deviceStatusClasses = ['online' => 'online', 'offline' => 'critical', 'degraded
             <button class="button primary" type="submit">Register device</button>
         </form>
     </section>
+<?php endif; ?>
+<?php if (!$queryFailed): ?>
+    <div class="metric-grid device-metrics">
+        <?php foreach (['online' => 'Online', 'offline' => 'Offline', 'degraded' => 'Degraded', 'unknown' => 'Awaiting check-in'] as $statusKey => $statusLabel): ?>
+            <article class="card metric-card"><div class="metric-card-top"><span><?= htmlspecialchars($statusLabel, ENT_QUOTES, 'UTF-8') ?></span><span class="status-pill <?= $deviceStatusClasses[$statusKey] ?? '' ?>"><?= htmlspecialchars(ucfirst($statusKey), ENT_QUOTES, 'UTF-8') ?></span></div><strong class="metric-value"><?= (int) $deviceCounts[$statusKey] ?></strong><span class="metric-meta">Registered devices</span></article>
+        <?php endforeach; ?>
+    </div>
 <?php endif; ?>
 <?php if ($queryFailed): ?>
     <div class="card panel"><span class="eyebrow">Data unavailable</span><h2>Devices could not be loaded</h2><p>Check that the latest database migration is applied and review the application error log.</p></div>

@@ -5,7 +5,7 @@
 1. Create a MySQL database (`sentrix_ai` locally, or use the database name provided by Aiven).
 2. Select that database in phpMyAdmin or the MySQL client.
 3. Import `database/schema.sql`.
-4. Optionally import `database/seed.sql` only into a development database; it inserts simulated records.
+4. Optionally import `database/seed.sql` only into a development database; it creates a populated operational workspace with representative properties, devices, events, and alerts. These records are not production observations.
 
 The schema and migrations run against the currently selected database. Make sure that database name matches `DB_NAME` on the application service.
 
@@ -39,7 +39,7 @@ For Render with Aiven MySQL, set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and 
 
 Render's local filesystem is ephemeral. Attach a persistent disk and set `AI_IMAGE_STORAGE_DIR` to its mount path (for example `/var/data/sentrix-images`) before enabling uploads. Do not use a public directory for evidence images.
 
-For an existing database, apply `database/migrations/001_user_roles.sql` and `database/migrations/002_device_alert_workflow.sql` once, in order, before creating the first owner account. Migration 001 converts legacy `admin` accounts to property-scoped owners. Set `OWNER_SETUP_TOKEN` on the Render service to a long random value, visit `/owner_setup.php` over HTTPS to create the first owner, then remove `OWNER_SETUP_TOKEN` from the service environment and redeploy. The setup route refuses to create another owner after one exists. Do not import `database/seed.sql` into a production database.
+For an existing database, apply `database/migrations/001_user_roles.sql` and `database/migrations/002_device_alert_workflow.sql` once, in order, before creating the first owner account. Migration 001 converts legacy `admin` accounts to property-scoped owners. Migration 003 is an optional data-only update for databases that already contain the bundled starter workspace; it changes no schema and promotes only its specifically named starter records into the app's visible operational scope. Apply it only when those records are the starter fixtures, not real customer data. Set `OWNER_SETUP_TOKEN` on the Render service to a long random value, visit `/owner_setup.php` over HTTPS to create the first owner, then remove `OWNER_SETUP_TOKEN` from the service environment and redeploy. The setup route refuses to create another owner after one exists. Do not import `database/seed.sql` into a production database.
 
 The dashboard and image-analysis pages require an authenticated account. After applying migrations, register each ESP32 device in **Cameras & devices** and configure its one-time device token in firmware. The device sends a multipart `POST /api/device_event.php` with `image` and optional ISO-8601 `captured_at` fields, plus `X-Sentrix-Device-Key`, `X-Sentrix-Device-Token`, and a stable unique `X-Sentrix-Capture-ID` header. Keep the token secret and reuse the same capture ID on network retries.
 
@@ -84,7 +84,7 @@ After signing in as owner, open `database/test_connection.php` to verify MySQL c
 - Device references in events and analyses become `NULL` on device deletion so historical rows remain searchable.
 - Alerts become detached from deleted events with `SET NULL`, preserving the alert audit row.
 - `events.source` distinguishes `physical_device`, `uploaded_image`, `demonstration`, `manual`, and `api` records.
-- `properties.data_source` and `devices.data_source` separate live records from seeded simulation data. The application dashboard, device intake, and property authorization use live records only.
+- `properties.data_source` and `devices.data_source` separate live records from simulation data. The development seed uses the live visibility scope so every dashboard can be exercised, but its records remain representative fixtures and must never be treated as production observations. The application dashboard, device intake, and property authorization use live records only.
 - JSON columns hold flexible detection/object data; API credentials are never stored.
 
 ## Prepared statements

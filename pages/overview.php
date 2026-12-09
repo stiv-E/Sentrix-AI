@@ -103,7 +103,7 @@ try {
             AND e.occurred_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 7 DAY)
             AND {$propertyScope}
          GROUP BY e.severity
-         ORDER BY FIELD(e.severity, 'critical', 'warning', 'low', 'informational')",
+         ORDER BY FIELD(e.severity, 'critical', 'high', 'medium', 'low', 'informational')",
         $propertyParameters
     );
 } catch (PDOException $exception) {

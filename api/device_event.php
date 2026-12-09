@@ -125,7 +125,8 @@ try {
         [$firmwareVersion, (int) $device['id']]
     );
 
-    $result = (new GeminiService())->analyzeImage($image['path'], $image['mime_type']);
+    $result = (new GeminiService())->analyzeImage($image['path'], $image['mime_type'], $image['base64_data']);
+    unset($image['base64_data']);
     $analysis = $result['analysis'];
     $category = sentrixClassifyImageAnalysis($analysis);
     $rule = SentrixDatabase::fetchOne(

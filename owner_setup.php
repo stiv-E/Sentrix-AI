@@ -88,5 +88,6 @@ $csrfToken = sentrixCsrfToken();
         </form>
         <a class="auth-setup-link" href="login.php">Back to sign in</a>
     </main>
+    <script src="assets/js/app.js"></script>
 </body>
 </html>

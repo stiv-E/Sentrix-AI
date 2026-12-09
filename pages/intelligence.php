@@ -32,7 +32,11 @@ try {
                 <strong>Upload a security image</strong>
                 <p>JPEG, PNG or WebP up to 10 MB. No facial recognition is performed.</p>
                 <input type="file" name="image" id="aiImage" accept="image/jpeg,image/png,image/webp" required>
-                <button class="button primary" type="submit">Analyze image</button>
+                <button class="button primary" type="submit"><span>Analyze image</span></button>
+                <figure class="image-preview" id="imagePreview" hidden>
+                    <img id="imagePreviewImage" alt="Selected security evidence preview">
+                    <figcaption>Private evidence preview · available in this session</figcaption>
+                </figure>
             </div>
         </form>
     </section>
@@ -64,15 +68,32 @@ try {
         </tbody></table></div>
     <?php endif; ?>
 </section>
+<?php include __DIR__ . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'analyst_chat.php'; ?>
 <script>
 (function () {
     const form = document.getElementById('aiUploadForm');
+    const imageInput = document.getElementById('aiImage');
+    const preview = document.getElementById('imagePreview');
+    const previewImage = document.getElementById('imagePreviewImage');
+    const chatContext = document.querySelector('#analystChatForm [name="context"]');
+    let localPreviewUrl = null;
+
+    imageInput?.addEventListener('change', function () {
+        const file = imageInput.files && imageInput.files[0];
+        if (!file) return;
+        if (localPreviewUrl) URL.revokeObjectURL(localPreviewUrl);
+        localPreviewUrl = URL.createObjectURL(file);
+        previewImage.src = localPreviewUrl;
+        preview.hidden = false;
+    });
+
     form?.addEventListener('submit', async function (event) {
         event.preventDefault();
         const status = document.getElementById('aiStatus');
         const source = document.getElementById('analysisSource');
         const results = document.getElementById('analysisResults');
         const description = document.getElementById('analysisDescription');
+        const submitButton = form.querySelector('button[type="submit"]');
         const appendResult = (label, value) => {
             const row = document.createElement('div');
             const heading = document.createElement('strong');
@@ -86,6 +107,9 @@ try {
         status.className = 'status-pill warning';
         status.textContent = 'Processing';
         source.textContent = 'Contacting analysis service';
+        submitButton.disabled = true;
+        submitButton.classList.add('is-loading');
+        submitButton.setAttribute('aria-busy', 'true');
         results.replaceChildren();
         appendResult('Status', 'Processing');
 
@@ -97,14 +121,32 @@ try {
             const analysis = payload.analysis;
             status.className = 'status-pill online';
             status.textContent = 'Complete';
-            source.textContent = 'Gemini Vision';
+            source.textContent = 'Gemini Vision · ' + payload.model;
             results.replaceChildren();
-            appendResult('Detection category', analysis.category.replaceAll('_', ' '));
+            appendResult('Detection category', String(analysis.category || 'image_analysis').replaceAll('_', ' '));
             appendResult('Severity', analysis.severity + ' — ' + analysis.severity_reason);
             appendResult('People observed', analysis.person_count === null ? 'Not reported' : String(analysis.person_count));
-            appendResult('Objects detected', analysis.detected_objects.length ? analysis.detected_objects.join(', ') : 'None reported');
+            appendResult('Objects detected', analysis.detected_objects && analysis.detected_objects.length ? analysis.detected_objects.join(', ') : 'None reported');
+            appendResult('Visible observations', analysis.observations && analysis.observations.length ? analysis.observations.join('; ') : 'No additional observations reported');
             appendResult('Recommended next action', analysis.recommended_action);
             description.textContent = analysis.description;
+            chatContext.value = [
+                'Latest image analysis (observations only; not a verified incident):',
+                'Description: ' + analysis.description,
+                'People observed: ' + (analysis.person_count === null ? 'Not reported' : analysis.person_count),
+                'Objects observed: ' + ((analysis.detected_objects || []).join(', ') || 'None reported'),
+                'Observations: ' + ((analysis.observations || []).join('; ') || 'None reported'),
+                'Suggested next action: ' + analysis.recommended_action,
+            ].join('\n');
+            document.dispatchEvent(new CustomEvent('sentrix:analyst-context', {
+                detail: { context: chatContext.value },
+            }));
+            if (payload.preview_url) {
+                previewImage.onerror = function () {
+                    if (localPreviewUrl && previewImage.src !== localPreviewUrl) previewImage.src = localPreviewUrl;
+                };
+                previewImage.src = payload.preview_url;
+            }
         } catch (error) {
             status.className = 'status-pill critical';
             status.textContent = 'Failed';
@@ -112,6 +154,10 @@ try {
             results.replaceChildren();
             appendResult('Status', 'Failed');
             description.textContent = error instanceof Error ? error.message : 'Image analysis failed.';
+        } finally {
+            submitButton.disabled = false;
+            submitButton.classList.remove('is-loading');
+            submitButton.removeAttribute('aria-busy');
         }
     });
 })();

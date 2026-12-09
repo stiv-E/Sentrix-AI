@@ -92,5 +92,6 @@ $csrfToken = sentrixCsrfToken();
         </form>
         <a class="auth-setup-link" href="owner_setup.php">Set up the initial owner account</a>
     </main>
+    <script src="assets/js/app.js"></script>
 </body>
 </html>

@@ -22,7 +22,7 @@ final class GeminiService
         }
     }
 
-    public function analyzeImage(string $absoluteImagePath, string $mimeType): array
+    public function analyzeImage(string $absoluteImagePath, string $mimeType, ?string $base64Data = null): array
     {
         if (!is_file($absoluteImagePath) || !is_readable($absoluteImagePath)) {
             throw new InvalidArgumentException('The image file is unavailable.');
@@ -33,9 +33,15 @@ final class GeminiService
             throw new InvalidArgumentException('Unsupported image format.');
         }
 
-        $imageBytes = file_get_contents($absoluteImagePath);
-        if ($imageBytes === false) {
-            throw new RuntimeException('Unable to read the image file.');
+        if ($base64Data === null) {
+            $imageData = file_get_contents($absoluteImagePath);
+            if ($imageData === false) {
+                throw new RuntimeException('Unable to read the image file.');
+            }
+            $base64Data = base64_encode($imageData);
+        }
+        if ($base64Data === '') {
+            throw new InvalidArgumentException('The image data is empty.');
         }
 
         $prompt = <<<'PROMPT'
@@ -66,7 +72,7 @@ PROMPT;
                         [
                             'inline_data' => [
                                 'mime_type' => $mimeType,
-                                'data' => base64_encode($imageBytes),
+                                'data' => $base64Data,
                             ],
                         ],
                     ],
@@ -88,6 +94,58 @@ PROMPT;
         ];
     }
 
+    public function chat(string $message, string $context, array $history = []): string
+    {
+        $systemPrompt = <<<'PROMPT'
+You are the SENTRIX AI Security Analyst supporting physical security operators.
+Keep answers concise, practical, and specific to the provided incident context.
+Structure responses with an assessment, immediate actions, and escalation guidance when relevant.
+Separate observed facts from possibilities, acknowledge uncertainty, and recommend human verification.
+Do not identify people, infer intent or criminality, or present image observations as verified incidents.
+Do not provide instructions for harming people or bypassing security controls.
+PROMPT;
+        $contents = [];
+        foreach ($history as $turn) {
+            $contents[] = [
+                'role' => $turn['role'] === 'assistant' ? 'model' : 'user',
+                'parts' => [['text' => $turn['content']]],
+            ];
+        }
+        $contents[] = [
+            'role' => 'user',
+            'parts' => [[
+                'text' => "Incident context:\n" . ($context !== '' ? $context : 'No incident context has been selected.')
+                    . "\n\nOperator question:\n" . $message,
+            ]],
+        ];
+
+        $response = $this->request(
+            $this->baseUrl . '/models/' . rawurlencode($this->model) . ':generateContent',
+            [
+                'systemInstruction' => ['parts' => [['text' => $systemPrompt]]],
+                'contents' => $contents,
+                'generationConfig' => [
+                    'temperature' => 0.3,
+                    'maxOutputTokens' => 700,
+                ],
+            ]
+        );
+
+        $parts = $response['candidates'][0]['content']['parts'] ?? [];
+        $text = '';
+        foreach ($parts as $part) {
+            if (isset($part['text']) && is_string($part['text'])) {
+                $text .= $part['text'];
+            }
+        }
+        $text = trim($text);
+        if ($text === '') {
+            throw new RuntimeException('Gemini returned no usable analyst response.');
+        }
+
+        return $text;
+    }
+
     private function request(string $endpoint, array $payload): array
     {
         $json = json_encode($payload, JSON_UNESCAPED_SLASHES);
@@ -96,6 +154,9 @@ PROMPT;
         }
 
         $curl = curl_init($endpoint);
+        if ($curl === false) {
+            throw new RuntimeException('Unable to initialize the Gemini connection.');
+        }
         curl_setopt_array($curl, [
             CURLOPT_POST => true,
             CURLOPT_POSTFIELDS => $json,
@@ -111,15 +172,21 @@ PROMPT;
 
         $body = curl_exec($curl);
         $httpStatus = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
-        curl_close($curl);
 
         if ($body === false) {
-            error_log('SENTRIX Gemini request failed: transport error');
+            $transportError = curl_error($curl);
+            curl_close($curl);
+            error_log('SENTRIX Gemini request failed: ' . ($transportError !== '' ? $transportError : 'transport error'));
             throw new RuntimeException('Gemini request failed due to a connection error.');
         }
+        curl_close($curl);
 
         if ($httpStatus < 200 || $httpStatus >= 300) {
-            error_log('SENTRIX Gemini request failed with HTTP ' . $httpStatus);
+            $errorResponse = json_decode($body, true);
+            $apiMessage = is_array($errorResponse)
+                ? (string) ($errorResponse['error']['message'] ?? 'No error detail returned.')
+                : 'No error detail returned.';
+            error_log('SENTRIX Gemini request failed with HTTP ' . $httpStatus . ': ' . substr($apiMessage, 0, 1000));
             throw new RuntimeException('Gemini rejected the analysis request.');
         }
 
@@ -167,12 +234,20 @@ PROMPT;
 
         return [
             'description' => isset($analysis['description']) && is_string($analysis['description'])
-                ? $analysis['description']
+                ? substr($analysis['description'], 0, 2000)
                 : 'No description was returned.',
             'person_count' => $personCount,
-            'detected_objects' => array_values(array_filter($detectedObjects, 'is_string')),
+            'detected_objects' => array_slice(
+                array_map(static fn (string $object): string => substr($object, 0, 120), array_filter($detectedObjects, 'is_string')),
+                0,
+                20
+            ),
             'confidence_values' => null,
-            'observations' => array_values(array_filter($observations, 'is_string')),
+            'observations' => array_slice(
+                array_map(static fn (string $observation): string => substr($observation, 0, 500), array_filter($observations, 'is_string')),
+                0,
+                8
+            ),
         ];
     }
 }
