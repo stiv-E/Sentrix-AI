@@ -1,6 +1,6 @@
 INSERT INTO users (name, email, password_hash, role, status, email_verified_at)
 VALUES
-    ('Alex Rivera', 'alex@sentrix.demo', '$2y$10$uB4WzR5oYcQp2u0N9N5TxeG9p7rS9bQz4SgJZr1P0fRzM8xYgN4gq', 'owner', 'active', CURRENT_TIMESTAMP),
+    ('Alex Rivera', 'alex@sentrix.demo', '$2y$10$p9x8JxJj..kpzFXNaU9GnuUHU4mqXyJ7FDpvjyHeRjNBEAkb.CmL6', 'owner', 'active', CURRENT_TIMESTAMP),
     ('Jordan Lee', 'jordan@sentrix.demo', '$2y$10$uB4WzR5oYcQp2u0N9N5TxeG9p7rS9bQz4SgJZr1P0fRzM8xYgN4gq', 'operator', 'active', CURRENT_TIMESTAMP),
     ('Sam Okafor', 'sam@sentrix.demo', '$2y$10$uB4WzR5oYcQp2u0N9N5TxeG9p7rS9bQz4SgJZr1P0fRzM8xYgN4gq', 'viewer', 'invited', NULL)
 ON DUPLICATE KEY UPDATE name = VALUES(name), role = VALUES(role), status = VALUES(status);
