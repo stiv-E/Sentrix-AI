@@ -9,6 +9,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && a2enmod rewrite headers \
     && rm -rf /var/lib/apt/lists/*
 
+RUN printf 'upload_max_filesize=10M\npost_max_size=12M\nmax_execution_time=120\n' \
+    > /usr/local/etc/php/conf.d/sentrix.ini
+
 # Use the project root as the Apache document root
 ENV APACHE_DOCUMENT_ROOT=/var/www/html
 

@@ -1,68 +1,184 @@
-<div class="page-header">
-    <div>
-        <h1>Security overview</h1>
-        <p>Operational status across your monitored properties.</p>
-    </div>
-    <div class="page-actions">
-        <button class="button secondary" type="button" data-toast="Report prepared">Export report</button>
-        <button class="button primary" type="button" data-modal="Add camera">Add camera</button>
-    </div>
-</div>
+<?php
+$stats = [
+    'properties' => 0,
+    'online_cameras' => 0,
+    'offline_cameras' => 0,
+    'events_today' => 0,
+    'open_alerts' => 0,
+];
+$cameras = [];
+$events = [];
+$properties = [];
+$severityCounts = [];
+$dataError = false;
 
-<?php if (!$demo): ?>
-    <div class="card panel">
-        <span class="eyebrow">Data unavailable</span>
-        <h2>Backend connection required</h2>
-        <p>Live property and security data could not be loaded. Enable PHP/MySQL integration or open <a href="?page=overview&amp;demo=1"><strong>explicit demonstration mode</strong></a>.</p>
-    </div>
+try {
+    [$propertyScope, $propertyParameters] = sentrixPropertyScope($currentUser);
+    $stats = SentrixDatabase::fetchOne(
+        $pdo,
+        "SELECT
+            COUNT(DISTINCT p.id) AS properties,
+            COUNT(DISTINCT CASE
+                WHEN d.device_type = 'camera' AND d.connection_status = 'online' THEN d.id
+            END) AS online_cameras,
+            COUNT(DISTINCT CASE
+                WHEN d.device_type = 'camera' AND d.connection_status IN ('offline', 'degraded') THEN d.id
+            END) AS offline_cameras
+        FROM properties p
+        LEFT JOIN devices d ON d.property_id = p.id AND d.deleted_at IS NULL AND d.data_source = 'live'
+        WHERE p.deleted_at IS NULL AND {$propertyScope}",
+        $propertyParameters
+    ) ?? $stats;
+
+    $stats['events_today'] = (int) (SentrixDatabase::fetchOne(
+        $pdo,
+        "SELECT COUNT(*) AS total
+         FROM events e
+         INNER JOIN properties p ON p.id = e.property_id
+         WHERE p.deleted_at IS NULL
+            AND e.source <> 'demonstration'
+            AND e.occurred_at >= CURRENT_DATE()
+            AND " . str_replace('p.', 'p.', $propertyScope),
+        $propertyParameters
+    )['total'] ?? 0);
+
+    $stats['open_alerts'] = (int) (SentrixDatabase::fetchOne(
+        $pdo,
+        "SELECT COUNT(*) AS total
+         FROM alerts a
+         INNER JOIN properties p ON p.id = a.property_id
+         WHERE p.deleted_at IS NULL
+            AND a.review_status IN ('unreviewed', 'acknowledged')
+            AND {$propertyScope}",
+        $propertyParameters
+    )['total'] ?? 0);
+
+    $cameras = SentrixDatabase::fetchAll(
+        $pdo,
+        "SELECT d.name, d.model, d.connection_status, d.last_seen_at, p.name AS property_name
+         FROM devices d
+         INNER JOIN properties p ON p.id = d.property_id
+         WHERE d.device_type = 'camera' AND d.deleted_at IS NULL AND d.data_source = 'live'
+            AND p.deleted_at IS NULL AND {$propertyScope}
+         ORDER BY d.last_seen_at DESC, d.name
+         LIMIT 4",
+        $propertyParameters
+    );
+
+    $events = SentrixDatabase::fetchAll(
+        $pdo,
+        "SELECT e.title, e.severity, e.occurred_at, e.resolution_status,
+                p.name AS property_name, d.name AS device_name
+         FROM events e
+         INNER JOIN properties p ON p.id = e.property_id
+         LEFT JOIN devices d ON d.id = e.device_id
+         WHERE p.deleted_at IS NULL AND e.source <> 'demonstration'
+            AND {$propertyScope}
+         ORDER BY e.occurred_at DESC
+         LIMIT 5",
+        $propertyParameters
+    );
+
+    $properties = SentrixDatabase::fetchAll(
+        $pdo,
+        "SELECT p.name, p.property_type, p.status,
+                COUNT(DISTINCT CASE WHEN d.device_type = 'camera' THEN d.id END) AS camera_count,
+                MAX(e.occurred_at) AS last_activity
+         FROM properties p
+         LEFT JOIN devices d ON d.property_id = p.id AND d.deleted_at IS NULL AND d.data_source = 'live'
+         LEFT JOIN events e ON e.property_id = p.id AND e.source <> 'demonstration'
+         WHERE p.deleted_at IS NULL AND {$propertyScope}
+         GROUP BY p.id
+         ORDER BY p.name
+         LIMIT 4",
+        $propertyParameters
+    );
+
+    $severityCounts = SentrixDatabase::fetchAll(
+        $pdo,
+        "SELECT e.severity, COUNT(*) AS total
+         FROM events e
+         INNER JOIN properties p ON p.id = e.property_id
+         WHERE p.deleted_at IS NULL AND e.source <> 'demonstration'
+            AND e.occurred_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 7 DAY)
+            AND {$propertyScope}
+         GROUP BY e.severity
+         ORDER BY FIELD(e.severity, 'critical', 'warning', 'low', 'informational')",
+        $propertyParameters
+    );
+} catch (PDOException $exception) {
+    error_log('SENTRIX overview query failed: ' . $exception->getMessage());
+    $dataError = true;
+}
+
+$statusClasses = ['online' => 'online', 'offline' => 'critical', 'degraded' => 'warning', 'unknown' => 'warning'];
+?>
+<div class="page-header">
+    <div><h1>Security overview</h1><p>Current status and recorded activity for your authorized properties.</p></div>
+    <div class="page-actions"><a class="button secondary" href="?page=reports">View reports</a><a class="button primary" href="?page=cameras">View devices</a></div>
+</div>
+<?php if ($dataError): ?>
+    <div class="card panel"><span class="eyebrow">Data unavailable</span><h2>Dashboard records could not be loaded</h2><p>The database is reachable, but a dashboard query failed. Check the installed schema and application error log.</p></div>
 <?php else: ?>
     <div class="metric-grid">
-        <article class="card metric-card"><div class="metric-card-top"><span>Total properties</span><span class="metric-icon"><?= icon('building',16) ?></span></div><strong class="metric-value">8</strong><span class="metric-meta positive">All regions active</span></article>
-        <article class="card metric-card"><div class="metric-card-top"><span>Connected cameras</span><span class="metric-icon"><?= icon('camera',16) ?></span></div><strong class="metric-value">24</strong><span class="metric-meta positive">96% availability</span></article>
-        <article class="card metric-card"><div class="metric-card-top"><span>Offline cameras</span><span class="metric-icon"><?= icon('camera',16) ?></span></div><strong class="metric-value">1</strong><span class="metric-meta alert">Needs attention</span></article>
-        <article class="card metric-card"><div class="metric-card-top"><span>People detected</span><span class="metric-icon"><?= icon('users',16) ?></span></div><strong class="metric-value">147</strong><span class="metric-meta positive">Last 24 hours</span></article>
-        <article class="card metric-card"><div class="metric-card-top"><span>Events today</span><span class="metric-icon"><?= icon('shield',16) ?></span></div><strong class="metric-value">31</strong><span class="metric-meta">12 resolved</span></article>
-        <article class="card metric-card"><div class="metric-card-top"><span>Unreviewed alerts</span><span class="metric-icon"><?= icon('bell',16) ?></span></div><strong class="metric-value">3</strong><span class="metric-meta alert">1 critical</span></article>
+        <article class="card metric-card"><div class="metric-card-top"><span>Properties</span><span class="metric-icon"><?= icon('building', 16) ?></span></div><strong class="metric-value"><?= (int) $stats['properties'] ?></strong><span class="metric-meta">Authorized locations</span></article>
+        <article class="card metric-card"><div class="metric-card-top"><span>Online cameras</span><span class="metric-icon"><?= icon('camera', 16) ?></span></div><strong class="metric-value"><?= (int) $stats['online_cameras'] ?></strong><span class="metric-meta">Reported by devices</span></article>
+        <article class="card metric-card"><div class="metric-card-top"><span>Offline / degraded</span><span class="metric-icon"><?= icon('camera', 16) ?></span></div><strong class="metric-value"><?= (int) $stats['offline_cameras'] ?></strong><span class="metric-meta">Current device status</span></article>
+        <article class="card metric-card"><div class="metric-card-top"><span>Events today</span><span class="metric-icon"><?= icon('shield', 16) ?></span></div><strong class="metric-value"><?= (int) $stats['events_today'] ?></strong><span class="metric-meta">Recorded since midnight</span></article>
+        <article class="card metric-card"><div class="metric-card-top"><span>Open alerts</span><span class="metric-icon"><?= icon('bell', 16) ?></span></div><strong class="metric-value"><?= (int) $stats['open_alerts'] ?></strong><span class="metric-meta">Awaiting resolution</span></article>
     </div>
 
     <div class="dashboard-grid">
         <section class="card panel">
-            <div class="panel-header"><h2>Recent camera activity</h2><a href="?page=monitoring&amp;demo=1">Open monitoring</a></div>
-            <div class="activity-grid">
-                <?php foreach ([['North Gate','Harbor Residence'],['Office Lobby','Central Office'],['Loading Bay','West Warehouse']] as [$camera,$property]): ?>
-                    <article class="camera-card">
-                        <div class="camera-feed"><span class="feed-live"><i></i> Live</span></div>
-                        <div class="camera-meta"><div><strong><?= $camera ?></strong><small><?= $property ?></small></div><span class="camera-state"><i class="status-dot"></i> Online</span></div>
-                    </article>
-                <?php endforeach; ?>
-            </div>
+            <div class="panel-header"><h2>Camera status</h2><a href="?page=monitoring">All devices</a></div>
+            <?php if (!$cameras): ?><p class="empty-state">No camera devices are registered for your properties.</p><?php else: ?>
+                <div class="property-list">
+                    <?php foreach ($cameras as $camera): $cameraStatus = (string) $camera['connection_status']; ?>
+                        <div class="property-row">
+                            <span class="property-icon"><?= icon('camera', 18) ?></span>
+                            <div><strong><?= htmlspecialchars($camera['name'], ENT_QUOTES, 'UTF-8') ?></strong><small><?= htmlspecialchars($camera['property_name'], ENT_QUOTES, 'UTF-8') ?> · <?= $camera['last_seen_at'] ? 'Last seen ' . htmlspecialchars(date('M j, g:i A', strtotime($camera['last_seen_at'])), ENT_QUOTES, 'UTF-8') : 'No device check-in recorded' ?></small></div>
+                            <span class="status-pill <?= $statusClasses[$cameraStatus] ?? 'warning' ?>"><?= htmlspecialchars(ucfirst($cameraStatus), ENT_QUOTES, 'UTF-8') ?></span>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
         </section>
         <section class="card panel">
-            <div class="panel-header"><h2>Latest security events</h2><a href="?page=events&amp;demo=1">View all</a></div>
-            <div class="event-list">
-                <div class="event-row"><span class="severity-dot critical"></span><div class="event-copy"><strong>Perimeter motion detected</strong><small>North Gate · Harbor Residence</small></div><time class="event-time">2m</time></div>
-                <div class="event-row"><span class="severity-dot warning"></span><div class="event-copy"><strong>Person at restricted zone</strong><small>Loading Bay · West Warehouse</small></div><time class="event-time">18m</time></div>
-                <div class="event-row"><span class="severity-dot info"></span><div class="event-copy"><strong>Unusual entry pattern</strong><small>Office Lobby · Central Office</small></div><time class="event-time">41m</time></div>
-            </div>
+            <div class="panel-header"><h2>Recent security events</h2><a href="?page=events">Event history</a></div>
+            <?php if (!$events): ?><p class="empty-state">No security events have been recorded.</p><?php else: ?>
+                <div class="event-list">
+                    <?php foreach ($events as $event): ?>
+                        <div class="event-row">
+                            <span class="severity-dot <?= htmlspecialchars($event['severity'], ENT_QUOTES, 'UTF-8') ?>"></span>
+                            <div class="event-copy"><strong><?= htmlspecialchars($event['title'], ENT_QUOTES, 'UTF-8') ?></strong><small><?= htmlspecialchars(trim($event['property_name'] . ($event['device_name'] ? ' · ' . $event['device_name'] : '')), ENT_QUOTES, 'UTF-8') ?></small></div>
+                            <time class="event-time"><?= htmlspecialchars(date('M j, g:i A', strtotime($event['occurred_at'])), ENT_QUOTES, 'UTF-8') ?></time>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
         </section>
     </div>
 
     <div class="secondary-grid">
         <section class="card panel">
-            <div class="panel-header"><h2>Events over time</h2><div class="segmented-control"><button type="button" class="active">7D</button><button type="button">30D</button><button type="button">90D</button></div></div>
-            <div class="chart-wrap">
-                <?php foreach ([42,58,38,72,64,88,68] as $i => $height): ?>
-                    <div class="chart-column"><div class="chart-bar" style="height:<?= $height ?>%"></div><span><?= ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][$i] ?></span></div>
-                <?php endforeach; ?>
-            </div>
+            <div class="panel-header"><h2>Event severity · 7 days</h2><a href="?page=reports">Reports</a></div>
+            <?php if (!$severityCounts): ?><p class="empty-state">No event trends are available yet.</p><?php else: ?>
+                <div class="property-list">
+                    <?php foreach ($severityCounts as $row): ?>
+                        <div class="property-row"><span class="severity-dot <?= htmlspecialchars($row['severity'], ENT_QUOTES, 'UTF-8') ?>"></span><div><strong><?= htmlspecialchars(ucfirst($row['severity']), ENT_QUOTES, 'UTF-8') ?></strong></div><span class="status-pill"><?= (int) $row['total'] ?></span></div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
         </section>
         <section class="card panel">
-            <div class="panel-header"><h2>Property status</h2><a href="?page=properties&amp;demo=1">Manage</a></div>
-            <div class="property-list">
-                <div class="property-row"><span class="property-icon"><?= icon('building',18) ?></span><div><strong>Harbor Residence</strong><small>6 cameras · Residential</small></div><span class="status-pill online">Operational</span></div>
-                <div class="property-row"><span class="property-icon"><?= icon('building',18) ?></span><div><strong>Central Office</strong><small>8 cameras · Commercial</small></div><span class="status-pill online">Operational</span></div>
-                <div class="property-row"><span class="property-icon"><?= icon('building',18) ?></span><div><strong>West Warehouse</strong><small>5 cameras · Commercial</small></div><span class="status-pill warning">Review</span></div>
-            </div>
+            <div class="panel-header"><h2>Property status</h2><a href="?page=properties">Manage properties</a></div>
+            <?php if (!$properties): ?><p class="empty-state">No properties are assigned to your account.</p><?php else: ?>
+                <div class="property-list">
+                    <?php foreach ($properties as $property): ?>
+                        <div class="property-row"><span class="property-icon"><?= icon('building', 18) ?></span><div><strong><?= htmlspecialchars($property['name'], ENT_QUOTES, 'UTF-8') ?></strong><small><?= (int) $property['camera_count'] ?> cameras · <?= htmlspecialchars(ucfirst($property['property_type']), ENT_QUOTES, 'UTF-8') ?></small></div><span class="status-pill <?= $property['status'] === 'active' ? 'online' : 'warning' ?>"><?= htmlspecialchars(ucfirst($property['status']), ENT_QUOTES, 'UTF-8') ?></span></div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
         </section>
     </div>
 <?php endif; ?>

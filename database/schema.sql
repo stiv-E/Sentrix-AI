@@ -1,9 +1,3 @@
-CREATE DATABASE IF NOT EXISTS sentrix_ai
-    CHARACTER SET utf8mb4
-    COLLATE utf8mb4_unicode_ci;
-
-USE sentrix_ai;
-
 SET FOREIGN_KEY_CHECKS = 1;
 
 CREATE TABLE IF NOT EXISTS users (
@@ -11,8 +5,10 @@ CREATE TABLE IF NOT EXISTS users (
     name VARCHAR(120) NOT NULL,
     email VARCHAR(190) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
-    role ENUM('admin', 'operator', 'viewer') NOT NULL DEFAULT 'viewer',
+    role ENUM('owner', 'system_admin', 'admin', 'operator', 'viewer') NOT NULL DEFAULT 'viewer',
     status ENUM('active', 'invited', 'suspended') NOT NULL DEFAULT 'active',
+    phone_number VARCHAR(20) NULL,
+    whatsapp_opt_in TINYINT(1) NOT NULL DEFAULT 0,
     email_verified_at DATETIME NULL,
     last_login_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -32,6 +28,7 @@ CREATE TABLE IF NOT EXISTS properties (
     address VARCHAR(255) NULL,
     timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
     status ENUM('active', 'maintenance', 'inactive') NOT NULL DEFAULT 'active',
+    data_source ENUM('live', 'simulation') NOT NULL DEFAULT 'live',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     deleted_at DATETIME NULL,
@@ -72,6 +69,8 @@ CREATE TABLE IF NOT EXISTS devices (
     registered_by BIGINT UNSIGNED NULL,
     name VARCHAR(160) NOT NULL,
     external_device_key VARCHAR(190) NULL,
+    api_token_hash CHAR(64) NULL,
+    data_source ENUM('live', 'simulation') NOT NULL DEFAULT 'live',
     device_type ENUM('camera', 'sensor', 'gateway', 'other') NOT NULL DEFAULT 'camera',
     model VARCHAR(120) NULL,
     firmware_version VARCHAR(80) NULL,
@@ -99,7 +98,7 @@ CREATE TABLE IF NOT EXISTS events (
     created_by BIGINT UNSIGNED NULL,
     reviewed_by BIGINT UNSIGNED NULL,
     event_type VARCHAR(80) NOT NULL,
-    severity ENUM('informational', 'low', 'warning', 'critical') NOT NULL DEFAULT 'informational',
+    severity ENUM('informational', 'low', 'medium', 'high', 'critical') NOT NULL DEFAULT 'informational',
     source ENUM('physical_device', 'uploaded_image', 'demonstration', 'manual', 'api') NOT NULL,
     external_reference VARCHAR(190) NULL,
     title VARCHAR(190) NOT NULL,
@@ -143,7 +142,7 @@ CREATE TABLE IF NOT EXISTS event_images (
     captured_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    UNIQUE KEY uq_event_images_hash (file_hash),
+    KEY idx_event_images_hash (file_hash),
     KEY idx_event_images_event (event_id),
     KEY idx_event_images_device (device_id),
     KEY idx_event_images_uploaded_by (uploaded_by),
@@ -164,6 +163,9 @@ CREATE TABLE IF NOT EXISTS image_analyses (
     requested_by BIGINT UNSIGNED NULL,
     gemini_model VARCHAR(120) NOT NULL,
     status ENUM('queued', 'processing', 'completed', 'failed', 'cancelled') NOT NULL DEFAULT 'queued',
+    detection_category VARCHAR(80) NOT NULL DEFAULT 'image_analysis',
+    severity_reason TEXT NULL,
+    recommended_action TEXT NULL,
     request_id VARCHAR(190) NULL,
     description TEXT NULL,
     person_count INT UNSIGNED NULL,
@@ -194,28 +196,51 @@ CREATE TABLE IF NOT EXISTS image_analyses (
         REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS alert_rules (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    property_id BIGINT UNSIGNED NOT NULL,
+    created_by BIGINT UNSIGNED NULL,
+    event_type VARCHAR(80) NOT NULL,
+    severity ENUM('informational', 'low', 'medium', 'high', 'critical') NOT NULL DEFAULT 'medium',
+    enabled TINYINT(1) NOT NULL DEFAULT 1,
+    whatsapp_enabled TINYINT(1) NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_alert_rules_property_type (property_id, event_type),
+    KEY idx_alert_rules_enabled (enabled, event_type),
+    CONSTRAINT fk_alert_rules_property FOREIGN KEY (property_id)
+        REFERENCES properties (id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_alert_rules_created_by FOREIGN KEY (created_by)
+        REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS alerts (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     event_id BIGINT UNSIGNED NULL,
+    rule_id BIGINT UNSIGNED NULL,
     property_id BIGINT UNSIGNED NOT NULL,
     assigned_to BIGINT UNSIGNED NULL,
     reviewed_by BIGINT UNSIGNED NULL,
-    severity ENUM('informational', 'low', 'warning', 'critical') NOT NULL DEFAULT 'informational',
+    severity ENUM('informational', 'low', 'medium', 'high', 'critical') NOT NULL DEFAULT 'informational',
     title VARCHAR(190) NOT NULL,
     message TEXT NULL,
-    delivery_status ENUM('pending', 'sending', 'delivered', 'failed', 'suppressed') NOT NULL DEFAULT 'pending',
+    delivery_status ENUM('pending', 'sending', 'sent', 'delivered', 'failed', 'suppressed') NOT NULL DEFAULT 'pending',
     review_status ENUM('unreviewed', 'acknowledged', 'resolved', 'dismissed') NOT NULL DEFAULT 'unreviewed',
     acknowledged_at DATETIME NULL,
     resolved_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
+    UNIQUE KEY uq_alerts_event_rule (event_id, rule_id),
     KEY idx_alerts_property_review (property_id, review_status),
     KEY idx_alerts_event (event_id),
     KEY idx_alerts_assigned_review (assigned_to, review_status),
     KEY idx_alerts_severity_status (severity, delivery_status),
     CONSTRAINT fk_alerts_event FOREIGN KEY (event_id)
         REFERENCES events (id) ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_alerts_rule FOREIGN KEY (rule_id)
+        REFERENCES alert_rules (id) ON UPDATE CASCADE ON DELETE SET NULL,
     CONSTRAINT fk_alerts_property FOREIGN KEY (property_id)
         REFERENCES properties (id) ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_alerts_assigned FOREIGN KEY (assigned_to)
@@ -228,7 +253,7 @@ CREATE TABLE IF NOT EXISTS notification_logs (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     alert_id BIGINT UNSIGNED NULL,
     recipient_user_id BIGINT UNSIGNED NULL,
-    channel ENUM('in_app', 'email', 'sms', 'push', 'webhook') NOT NULL,
+    channel ENUM('in_app', 'whatsapp', 'email', 'sms', 'push', 'webhook') NOT NULL,
     recipient_address VARCHAR(255) NULL,
     provider VARCHAR(80) NULL,
     provider_message_id VARCHAR(190) NULL,
@@ -246,10 +271,29 @@ CREATE TABLE IF NOT EXISTS notification_logs (
     KEY idx_notification_logs_recipient_status (recipient_user_id, status),
     KEY idx_notification_logs_channel_status (channel, status),
     KEY idx_notification_logs_provider_message (provider, provider_message_id),
+    UNIQUE KEY uq_notification_log_alert_user_channel (alert_id, recipient_user_id, channel),
     CONSTRAINT fk_notification_logs_alert FOREIGN KEY (alert_id)
         REFERENCES alerts (id) ON UPDATE CASCADE ON DELETE SET NULL,
     CONSTRAINT fk_notification_logs_recipient FOREIGN KEY (recipient_user_id)
         REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    user_id BIGINT UNSIGNED NULL,
+    property_id BIGINT UNSIGNED NULL,
+    action VARCHAR(100) NOT NULL,
+    entity_type VARCHAR(80) NOT NULL,
+    entity_id BIGINT UNSIGNED NULL,
+    details JSON NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_audit_logs_property_created (property_id, created_at),
+    KEY idx_audit_logs_user_created (user_id, created_at),
+    CONSTRAINT fk_audit_logs_user FOREIGN KEY (user_id)
+        REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_audit_logs_property FOREIGN KEY (property_id)
+        REFERENCES properties (id) ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS user_settings (
@@ -258,6 +302,8 @@ CREATE TABLE IF NOT EXISTS user_settings (
     timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
     theme ENUM('dark', 'light', 'system') NOT NULL DEFAULT 'dark',
     email_notifications_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    whatsapp_notifications_enabled TINYINT(1) NOT NULL DEFAULT 0,
+    whatsapp_minimum_severity ENUM('informational', 'low', 'medium', 'high', 'critical') NOT NULL DEFAULT 'high',
     push_notifications_enabled TINYINT(1) NOT NULL DEFAULT 1,
     critical_alert_sound_enabled TINYINT(1) NOT NULL DEFAULT 1,
     privacy_safe_thumbnails_enabled TINYINT(1) NOT NULL DEFAULT 1,

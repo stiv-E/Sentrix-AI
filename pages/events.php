@@ -1,11 +1,52 @@
-<div class="page-header"><div><h1>Security events</h1><p>Review detected activity and incident history.</p></div><div class="page-actions"><button class="button secondary" type="button" data-toast="Event report prepared">Export</button></div></div>
-<?php if (!$demo): ?>
-<div class="card panel"><span class="eyebrow">No events loaded</span><h2>Event history unavailable</h2><p>Connect the PHP/MySQL backend or open <a href="?page=events&amp;demo=1"><strong>demo mode</strong></a>.</p></div>
+<?php
+$events = [];
+$queryFailed = false;
+
+try {
+    [$propertyScope, $propertyParameters] = sentrixPropertyScope($currentUser);
+    $events = SentrixDatabase::fetchAll(
+        $pdo,
+        "SELECT e.title, e.event_type, e.severity, e.description, e.occurred_at,
+                e.resolution_status, e.source,
+                p.name AS property_name, d.name AS device_name
+         FROM events e
+         INNER JOIN properties p ON p.id = e.property_id
+         LEFT JOIN devices d ON d.id = e.device_id
+         WHERE p.deleted_at IS NULL AND e.source <> 'demonstration'
+            AND {$propertyScope}
+         ORDER BY e.occurred_at DESC
+         LIMIT 100",
+        $propertyParameters
+    );
+} catch (PDOException $exception) {
+    error_log('SENTRIX event history query failed: ' . $exception->getMessage());
+    $queryFailed = true;
+}
+$severityClasses = [
+    'critical' => 'critical',
+    'high' => 'critical',
+    'medium' => 'warning',
+    'warning' => 'warning',
+    'low' => '',
+    'informational' => 'online',
+];
+?>
+<div class="page-header"><div><h1>Security events</h1><p>Recorded activity and review status for your authorized properties.</p></div></div>
+<?php if ($queryFailed): ?>
+    <div class="card panel"><span class="eyebrow">Data unavailable</span><h2>Event history could not be loaded</h2><p>Check that the latest database schema has been applied and review the application error log.</p></div>
+<?php elseif (!$events): ?>
+    <div class="card panel"><span class="eyebrow">No events</span><h2>No security events have been recorded</h2><p>Events will appear here after a connected device or authorized user submits activity.</p></div>
 <?php else: ?>
-<div class="toolbar"><div class="filters"><select class="select"><option>All severities</option><option>Critical</option><option>Warning</option></select><select class="select"><option>All properties</option></select><select class="select"><option>Today</option><option>Last 7 days</option></select></div></div>
-<div class="card table-wrap"><table class="data-table"><thead><tr><th>Event</th><th>Property</th><th>Camera</th><th>Severity</th><th>Time</th><th>Status</th></tr></thead><tbody>
-<tr><td><strong>Perimeter motion detected</strong></td><td>Harbor Residence</td><td>North Gate</td><td><span class="status-pill critical">Critical</span></td><td>05:20</td><td><button class="text-button" type="button" data-toast="Event opened">Review</button></td></tr>
-<tr><td><strong>Person at restricted zone</strong></td><td>West Warehouse</td><td>Loading Bay</td><td><span class="status-pill warning">Warning</span></td><td>05:04</td><td><button class="text-button" type="button" data-toast="Event opened">Review</button></td></tr>
-<tr><td><strong>Unusual entry pattern</strong></td><td>Central Office</td><td>Office Lobby</td><td><span class="status-pill online">Informational</span></td><td>04:41</td><td><button class="text-button" type="button" data-toast="Event opened">Review</button></td></tr>
-</tbody></table></div>
+    <div class="card table-wrap"><table class="data-table"><thead><tr><th>Event</th><th>Property</th><th>Camera / device</th><th>Severity</th><th>Time</th><th>Review status</th></tr></thead><tbody>
+    <?php foreach ($events as $event): ?>
+        <tr>
+            <td><strong><?= htmlspecialchars($event['title'], ENT_QUOTES, 'UTF-8') ?></strong><?php if ($event['description']): ?><br><small><?= htmlspecialchars($event['description'], ENT_QUOTES, 'UTF-8') ?></small><?php endif; ?></td>
+            <td><?= htmlspecialchars($event['property_name'], ENT_QUOTES, 'UTF-8') ?></td>
+            <td><?= htmlspecialchars($event['device_name'] ?? 'Not linked', ENT_QUOTES, 'UTF-8') ?></td>
+            <td><span class="status-pill <?= $severityClasses[$event['severity']] ?? '' ?>"><?= htmlspecialchars(ucfirst($event['severity']), ENT_QUOTES, 'UTF-8') ?></span></td>
+            <td><?= htmlspecialchars(date('M j, Y g:i A', strtotime($event['occurred_at'])), ENT_QUOTES, 'UTF-8') ?></td>
+            <td><?= htmlspecialchars(ucfirst(str_replace('_', ' ', $event['resolution_status'])), ENT_QUOTES, 'UTF-8') ?></td>
+        </tr>
+    <?php endforeach; ?>
+    </tbody></table></div>
 <?php endif; ?>

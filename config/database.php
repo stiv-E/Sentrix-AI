@@ -60,6 +60,7 @@ function sentrixDatabase(): PDO
         'user' => getenv('DB_USER') ?: 'root',
         'pass' => getenv('DB_PASS') ?: '',
         'charset' => getenv('DB_CHARSET') ?: 'utf8mb4',
+        'ssl_ca' => getenv('DB_SSL_CA') ?: '',
     ];
 
     $database = SentrixDatabase::connect($config);

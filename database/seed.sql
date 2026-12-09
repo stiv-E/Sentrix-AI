@@ -1,26 +1,24 @@
-USE sentrix_ai;
-
 INSERT INTO users (name, email, password_hash, role, status, email_verified_at)
 VALUES
-    ('Alex Rivera', 'alex@sentrix.demo', '$2y$10$uB4WzR5oYcQp2u0N9N5TxeG9p7rS9bQz4SgJZr1P0fRzM8xYgN4gq', 'admin', 'active', CURRENT_TIMESTAMP),
+    ('Alex Rivera', 'alex@sentrix.demo', '$2y$10$uB4WzR5oYcQp2u0N9N5TxeG9p7rS9bQz4SgJZr1P0fRzM8xYgN4gq', 'owner', 'active', CURRENT_TIMESTAMP),
     ('Jordan Lee', 'jordan@sentrix.demo', '$2y$10$uB4WzR5oYcQp2u0N9N5TxeG9p7rS9bQz4SgJZr1P0fRzM8xYgN4gq', 'operator', 'active', CURRENT_TIMESTAMP),
     ('Sam Okafor', 'sam@sentrix.demo', '$2y$10$uB4WzR5oYcQp2u0N9N5TxeG9p7rS9bQz4SgJZr1P0fRzM8xYgN4gq', 'viewer', 'invited', NULL)
 ON DUPLICATE KEY UPDATE name = VALUES(name), role = VALUES(role), status = VALUES(status);
 
-INSERT INTO properties (owner_user_id, name, property_type, address, timezone, status)
-SELECT id, 'Harbor Residence', 'residential', 'Harbor District', 'UTC', 'active'
+INSERT INTO properties (owner_user_id, name, property_type, address, timezone, status, data_source)
+SELECT id, 'Harbor Residence', 'residential', 'Harbor District', 'UTC', 'active', 'simulation'
 FROM users WHERE email = 'alex@sentrix.demo'
-ON DUPLICATE KEY UPDATE name = VALUES(name), status = VALUES(status);
+ON DUPLICATE KEY UPDATE name = VALUES(name), status = VALUES(status), data_source = 'simulation';
 
-INSERT INTO properties (owner_user_id, name, property_type, address, timezone, status)
-SELECT id, 'Central Office', 'commercial', 'Central District', 'UTC', 'active'
+INSERT INTO properties (owner_user_id, name, property_type, address, timezone, status, data_source)
+SELECT id, 'Central Office', 'commercial', 'Central District', 'UTC', 'active', 'simulation'
 FROM users WHERE email = 'alex@sentrix.demo'
-ON DUPLICATE KEY UPDATE name = VALUES(name), status = VALUES(status);
+ON DUPLICATE KEY UPDATE name = VALUES(name), status = VALUES(status), data_source = 'simulation';
 
-INSERT INTO properties (owner_user_id, name, property_type, address, timezone, status)
-SELECT id, 'West Warehouse', 'commercial', 'West Industrial Zone', 'UTC', 'active'
+INSERT INTO properties (owner_user_id, name, property_type, address, timezone, status, data_source)
+SELECT id, 'West Warehouse', 'commercial', 'West Industrial Zone', 'UTC', 'active', 'simulation'
 FROM users WHERE email = 'alex@sentrix.demo'
-ON DUPLICATE KEY UPDATE name = VALUES(name), status = VALUES(status);
+ON DUPLICATE KEY UPDATE name = VALUES(name), status = VALUES(status), data_source = 'simulation';
 
 INSERT INTO property_members (property_id, user_id, permission_level, accepted_at, invited_by)
 SELECT p.id, u.id, 'manager', CURRENT_TIMESTAMP, owner.id
@@ -41,25 +39,31 @@ ON DUPLICATE KEY UPDATE timezone = VALUES(timezone), theme = VALUES(theme);
 
 INSERT INTO devices (
     property_id, registered_by, name, external_device_key, device_type,
-    model, firmware_version, connection_status, last_seen_at
+    data_source, model, firmware_version, connection_status, last_seen_at
 )
-SELECT p.id, u.id, 'North Gate', 'DEMO-CAM-NORTH-01', 'camera',
+SELECT p.id, u.id, 'North Gate', 'DEMO-CAM-NORTH-01', 'camera', 'simulation',
        'Sentrix Vision S1', '2.8.1', 'online', CURRENT_TIMESTAMP
 FROM properties p
 JOIN users u ON u.email = 'alex@sentrix.demo'
 WHERE p.name = 'Harbor Residence'
-ON DUPLICATE KEY UPDATE name = VALUES(name), connection_status = VALUES(connection_status);
+ON DUPLICATE KEY UPDATE
+    name = VALUES(name),
+    data_source = 'simulation',
+    connection_status = VALUES(connection_status);
 
 INSERT INTO devices (
     property_id, registered_by, name, external_device_key, device_type,
-    model, firmware_version, connection_status, last_seen_at
+    data_source, model, firmware_version, connection_status, last_seen_at
 )
-SELECT p.id, u.id, 'Warehouse 04', 'DEMO-CAM-WH-04', 'camera',
+SELECT p.id, u.id, 'Warehouse 04', 'DEMO-CAM-WH-04', 'camera', 'simulation',
        'Sentrix Vision S1', '2.7.4', 'offline', DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 28 MINUTE)
 FROM properties p
 JOIN users u ON u.email = 'alex@sentrix.demo'
 WHERE p.name = 'West Warehouse'
-ON DUPLICATE KEY UPDATE name = VALUES(name), connection_status = VALUES(connection_status);
+ON DUPLICATE KEY UPDATE
+    name = VALUES(name),
+    data_source = 'simulation',
+    connection_status = VALUES(connection_status);
 
 INSERT INTO events (
     property_id, device_id, created_by, event_type, severity, source,

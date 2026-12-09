@@ -1,9 +1,65 @@
-<div class="page-header"><div><h1>Reports & analytics</h1><p>Operational trends and property-level performance summaries.</p></div><div class="page-actions"><button class="button secondary" type="button" data-toast="Report schedule created">Schedule</button><button class="button primary" type="button" data-toast="Report prepared">Generate report</button></div></div>
-<?php if (!$demo): ?>
-<div class="card panel"><span class="eyebrow">No data</span><h2>Analytics unavailable</h2><p>Connect the PHP/MySQL backend or open <a href="?page=reports&amp;demo=1"><strong>demo mode</strong></a>.</p></div>
+<?php
+$severityTotals = [];
+$propertyAvailability = [];
+$queryFailed = false;
+
+try {
+    [$propertyScope, $propertyParameters] = sentrixPropertyScope($currentUser);
+    $severityTotals = SentrixDatabase::fetchAll(
+        $pdo,
+        "SELECT e.severity, COUNT(*) AS total
+         FROM events e
+         INNER JOIN properties p ON p.id = e.property_id
+         WHERE p.deleted_at IS NULL AND e.source <> 'demonstration'
+            AND e.occurred_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 30 DAY)
+            AND {$propertyScope}
+         GROUP BY e.severity
+         ORDER BY FIELD(e.severity, 'critical', 'warning', 'low', 'informational')",
+        $propertyParameters
+    );
+
+    $propertyAvailability = SentrixDatabase::fetchAll(
+        $pdo,
+        "SELECT p.name,
+                COUNT(DISTINCT CASE WHEN d.device_type = 'camera' THEN d.id END) AS camera_count,
+                COUNT(DISTINCT CASE WHEN d.device_type = 'camera' AND d.connection_status = 'online' THEN d.id END) AS online_count
+         FROM properties p
+         LEFT JOIN devices d ON d.property_id = p.id AND d.deleted_at IS NULL AND d.data_source = 'live'
+         WHERE p.deleted_at IS NULL AND {$propertyScope}
+         GROUP BY p.id
+         ORDER BY p.name",
+        $propertyParameters
+    );
+} catch (PDOException $exception) {
+    error_log('SENTRIX reports query failed: ' . $exception->getMessage());
+    $queryFailed = true;
+}
+?>
+<div class="page-header"><div><h1>Reports &amp; analytics</h1><p>Database-backed event totals and camera availability for the last 30 days.</p></div></div>
+<?php if ($queryFailed): ?>
+    <div class="card panel"><span class="eyebrow">Data unavailable</span><h2>Report data could not be loaded</h2><p>Check the database schema and application error log.</p></div>
 <?php else: ?>
-<div class="secondary-grid" style="margin-top:0">
-<section class="card panel"><div class="panel-header"><h2>Detection trends</h2><div class="segmented-control"><button class="active" type="button">7D</button><button type="button">30D</button></div></div><div class="chart-wrap"><?php foreach ([32,48,44,61,56,82,75] as $i=>$h): ?><div class="chart-column"><div class="chart-bar" style="height:<?= $h ?>%"></div><span><?= ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][$i] ?></span></div><?php endforeach;?></div></section>
-<section class="card panel"><div class="panel-header"><h2>Camera availability</h2><span class="status-pill online">96%</span></div><div class="property-list"><div class="property-row"><span class="property-icon"><?= icon('camera',18) ?></span><div><strong>Harbor Residence</strong><small>6 of 6 available</small></div><span class="status-pill online">100%</span></div><div class="property-row"><span class="property-icon"><?= icon('camera',18) ?></span><div><strong>Central Office</strong><small>8 of 8 available</small></div><span class="status-pill online">100%</span></div><div class="property-row"><span class="property-icon"><?= icon('camera',18) ?></span><div><strong>West Warehouse</strong><small>4 of 5 available</small></div><span class="status-pill warning">80%</span></div></div></section>
-</div>
+    <div class="secondary-grid" style="margin-top:0">
+        <section class="card panel">
+            <div class="panel-header"><h2>Events by severity</h2><span class="status-pill">Last 30 days</span></div>
+            <?php if (!$severityTotals): ?><p class="empty-state">No events were recorded in this period.</p><?php else: ?>
+                <div class="property-list">
+                    <?php foreach ($severityTotals as $row): ?>
+                        <div class="property-row"><span class="severity-dot <?= htmlspecialchars($row['severity'], ENT_QUOTES, 'UTF-8') ?>"></span><div><strong><?= htmlspecialchars(ucfirst($row['severity']), ENT_QUOTES, 'UTF-8') ?></strong></div><span class="status-pill"><?= (int) $row['total'] ?></span></div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </section>
+        <section class="card panel">
+            <div class="panel-header"><h2>Camera availability</h2></div>
+            <?php if (!$propertyAvailability): ?><p class="empty-state">No properties are assigned to your account.</p><?php else: ?>
+                <div class="property-list">
+                    <?php foreach ($propertyAvailability as $property): ?>
+                        <?php $cameraCount = (int) $property['camera_count']; $onlineCount = (int) $property['online_count']; $percent = $cameraCount > 0 ? (int) round($onlineCount / $cameraCount * 100) : null; ?>
+                        <div class="property-row"><span class="property-icon"><?= icon('camera', 18) ?></span><div><strong><?= htmlspecialchars($property['name'], ENT_QUOTES, 'UTF-8') ?></strong><small><?= $onlineCount ?> of <?= $cameraCount ?> cameras reporting online</small></div><span class="status-pill <?= $percent === 100 ? 'online' : 'warning' ?>"><?= $percent === null ? '—' : $percent . '%' ?></span></div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </section>
+    </div>
 <?php endif; ?>

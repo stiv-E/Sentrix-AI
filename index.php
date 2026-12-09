@@ -1,17 +1,35 @@
 <?php
 $page = isset($_GET['page']) ? preg_replace('/[^a-z-]/', '', strtolower($_GET['page'])) : 'overview';
-$demoMode = isset($_GET['demo']) && $_GET['demo'] === '1';
 $databaseStatus = null;
 
 require_once __DIR__.'/config/database.php';
+require_once __DIR__.'/config/auth.php';
 
-if (!$demoMode) {
-    try {
-        sentrixDatabase();
-        $databaseStatus = 'connected';
-    } catch (Throwable $exception) {
-        $databaseStatus = 'unavailable';
-    }
+try {
+    $pdo = sentrixDatabase();
+    $databaseStatus = 'connected';
+} catch (Throwable $exception) {
+    $databaseStatus = 'unavailable';
+}
+$currentUser = sentrixRequireAuthentication($pdo ?? null);
+$notificationAlerts = [];
+try {
+    [$propertyScope, $propertyParameters] = sentrixPropertyScope($currentUser);
+    $notificationAlerts = SentrixDatabase::fetchAll(
+        $pdo,
+        "SELECT a.id, a.title, a.severity, a.created_at, p.name AS property_name
+         FROM alerts a
+         INNER JOIN properties p ON p.id = a.property_id
+         LEFT JOIN events e ON e.id = a.event_id
+         WHERE p.deleted_at IS NULL AND a.review_status = 'unreviewed'
+            AND (a.event_id IS NULL OR e.source <> 'demonstration')
+            AND {$propertyScope}
+         ORDER BY a.created_at DESC
+         LIMIT 5",
+        $propertyParameters
+    );
+} catch (PDOException $exception) {
+    error_log('SENTRIX notification summary query failed: ' . $exception->getMessage());
 }
 
 $navItems = [
@@ -30,6 +48,11 @@ $navItems = [
 $allowedPages = array_keys($navItems);
 if (!in_array($page, $allowedPages, true)) {
     $page = 'overview';
+}
+
+if ($page === 'team' && !sentrixCanManageUsers($currentUser)) {
+    http_response_code(403);
+    exit('You do not have permission to manage team accounts.');
 }
 
 $icons = [
@@ -57,7 +80,6 @@ function icon($name, $size = 20) {
 }
 
 $pageTitle = $navItems[$page][0];
-$demo = $demoMode;
 ?>
 <!doctype html>
 <html lang="en" data-theme="dark">
@@ -89,7 +111,7 @@ $demo = $demoMode;
 
             <nav class="sidebar-nav">
                 <?php foreach ($navItems as $key => [$label, $iconName]): ?>
-                    <a class="nav-item <?= $key === $page ? 'active' : '' ?>" href="?page=<?= urlencode($key) ?><?= $demo ? '&amp;demo=1' : '' ?>" aria-current="<?= $key === $page ? 'page' : 'false' ?>">
+                    <a class="nav-item <?= $key === $page ? 'active' : '' ?>" href="?page=<?= urlencode($key) ?>" aria-current="<?= $key === $page ? 'page' : 'false' ?>">
                         <?= icon($iconName, 19) ?>
                         <span><?= htmlspecialchars($label) ?></span>
                     </a>
@@ -98,10 +120,10 @@ $demo = $demoMode;
 
             <div class="sidebar-footer">
                 <button class="profile-card" type="button" id="profileMenuButton" aria-expanded="false">
-                    <span class="avatar">AR</span>
+                    <span class="avatar"><?= htmlspecialchars(strtoupper(substr((string) $currentUser['name'], 0, 1)), ENT_QUOTES, 'UTF-8') ?></span>
                     <span class="profile-copy">
-                        <strong>Alex Rivera</strong>
-                        <small>Operations admin</small>
+                        <strong><?= htmlspecialchars($currentUser['name'], ENT_QUOTES, 'UTF-8') ?></strong>
+                        <small><?= htmlspecialchars(ucwords(str_replace('_', ' ', $currentUser['role'])), ENT_QUOTES, 'UTF-8') ?></small>
                     </span>
                     <?= icon('chevron', 16) ?>
                 </button>
@@ -123,14 +145,9 @@ $demo = $demoMode;
                 </div>
 
                 <div class="topbar-actions">
-                    <label class="global-search">
-                        <?= icon('search', 17) ?>
-                        <input type="search" id="globalSearch" placeholder="Search properties, cameras..." aria-label="Search">
-                        <kbd>⌘ K</kbd>
-                    </label>
                     <div class="system-status" title="Monitoring services">
-                        <span class="status-dot <?= $demoMode ? '' : ($databaseStatus === 'connected' ? '' : 'offline') ?>"></span>
-                        <span><?= $demoMode ? 'Demonstration environment' : ($databaseStatus === 'connected' ? 'Database connected' : 'Database unavailable') ?></span>
+                        <span class="status-dot <?= $databaseStatus === 'connected' ? '' : 'offline' ?>"></span>
+                        <span><?= $databaseStatus === 'connected' ? 'Database connected' : 'Database unavailable' ?></span>
                     </div>
                     <button class="icon-button theme-toggle" id="themeToggle" type="button" aria-label="Switch to light theme">
                         <span class="theme-icon-dark"><?= icon('moon', 18) ?></span>
@@ -138,18 +155,10 @@ $demo = $demoMode;
                     </button>
                     <button class="icon-button notification-button" id="notificationButton" type="button" aria-label="Notifications">
                         <?= icon('bell', 19) ?>
-                        <span class="notification-count">3</span>
+                        <?php if ($notificationAlerts): ?><span class="notification-count"><?= count($notificationAlerts) ?></span><?php endif; ?>
                     </button>
                 </div>
             </header>
-
-            <?php if ($demo): ?>
-                <div class="demo-banner" role="status">
-                    <span class="demo-badge">Demo mode</span>
-                    <span>Illustrative interface data only — no live security activity is being monitored.</span>
-                    <a href="?page=<?= urlencode($page) ?>">Exit demo</a>
-                </div>
-            <?php endif; ?>
 
             <section class="content" id="mainContent">
                 <?php include __DIR__.'/pages/'.$page.'.php'; ?>
@@ -160,23 +169,25 @@ $demo = $demoMode;
     <div class="dropdown notification-panel" id="notificationPanel" aria-hidden="true">
         <div class="dropdown-heading">
             <strong>Notifications</strong>
-            <button type="button" id="markReadButton">Mark all read</button>
+            <a href="?page=alerts">View all</a>
         </div>
         <div class="notification-list">
-            <button type="button" class="notification-row unread"><span class="severity-dot critical"></span><span><strong>Perimeter motion detected</strong><small>North Gate · 2 min ago</small></span></button>
-            <button type="button" class="notification-row unread"><span class="severity-dot warning"></span><span><strong>Camera connection degraded</strong><small>Warehouse Cam 04 · 18 min ago</small></span></button>
-            <button type="button" class="notification-row unread"><span class="severity-dot info"></span><span><strong>Analysis review complete</strong><small>Office Lobby · 41 min ago</small></span></button>
+            <?php if (!$notificationAlerts): ?><p class="empty-state">No unread alerts.</p><?php endif; ?>
+            <?php foreach ($notificationAlerts as $alert): ?>
+                <a class="notification-row unread" href="?page=alerts"><span class="severity-dot <?= htmlspecialchars($alert['severity'], ENT_QUOTES, 'UTF-8') ?>"></span><span><strong><?= htmlspecialchars($alert['title'], ENT_QUOTES, 'UTF-8') ?></strong><small><?= htmlspecialchars($alert['property_name'], ENT_QUOTES, 'UTF-8') ?> · <?= htmlspecialchars(date('M j, g:i A', strtotime($alert['created_at'])), ENT_QUOTES, 'UTF-8') ?></small></span></a>
+            <?php endforeach; ?>
         </div>
     </div>
 
     <div class="dropdown profile-panel" id="profilePanel" aria-hidden="true">
-        <button type="button">Profile settings</button>
-        <button type="button">Account security</button>
+        <a href="?page=settings">Profile settings</a>
         <hr>
-        <button type="button">Sign out</button>
+        <form method="post" action="logout.php">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(sentrixCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
+            <button type="submit">Sign out</button>
+        </form>
     </div>
 
-    <div class="toast-region" id="toastRegion" aria-live="polite"></div>
     <script src="assets/js/app.js"></script>
 </body>
 </html>

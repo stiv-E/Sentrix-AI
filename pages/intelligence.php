@@ -1,59 +1,118 @@
-<div class="page-header"><div><h1>AI intelligence</h1><p>Gemini Vision analysis observations and evidence previews.</p></div><div class="page-actions"><button class="button secondary" type="button" data-toast="Image upload opened">Upload image</button></div></div>
-<?php if (!$demo): ?>
+<?php
+$analyses = [];
+$queryFailed = false;
+
+try {
+    $analyses = SentrixDatabase::fetchAll(
+        $pdo,
+        "SELECT ia.id, ia.status, ia.description, ia.person_count, ia.detected_objects,
+                ia.detection_category, ia.severity_reason, ia.recommended_action,
+                ia.requested_at, d.name AS device_name, p.name AS property_name
+         FROM image_analyses ia
+         LEFT JOIN devices d ON d.id = ia.device_id
+         LEFT JOIN properties p ON p.id = ia.property_id
+         WHERE ia.requested_by = ?
+         ORDER BY ia.requested_at DESC
+         LIMIT 20",
+        [(int) $currentUser['id']]
+    );
+} catch (PDOException $exception) {
+    error_log('SENTRIX AI analysis history query failed: ' . $exception->getMessage());
+    $queryFailed = true;
+}
+?>
+<div class="page-header"><div><h1>AI intelligence</h1><p>Evidence-based image analysis using the configured Gemini service. Results are observations, not verified incidents.</p></div></div>
 <div class="intelligence-layout">
-<section class="card panel">
-<div class="panel-header"><h2>Image analysis</h2><span class="status-pill warning" id="aiStatus">Not analyzed</span></div>
-<form class="upload-zone" id="aiUploadForm" enctype="multipart/form-data">
-<div class="upload-zone-inner"><span class="upload-icon"><?= icon('camera',24) ?></span><strong>Upload a security image</strong><p>JPEG, PNG or WebP up to 10 MB. No facial recognition is performed.</p><input type="file" name="image" id="aiImage" accept="image/jpeg,image/png,image/webp" required><button class="button primary" type="submit">Analyze image</button></div>
-</form>
-</section>
-<section class="card panel"><div class="panel-header"><h2>Analysis summary</h2><span class="status-pill warning" id="analysisSource">Waiting for real API</span></div><div class="analysis-results" id="analysisResults"><div class="analysis-item"><strong>Analysis status</strong><span>Not submitted</span></div></div><hr style="border:0;border-top:1px solid var(--border);margin:14px 0"><p id="analysisDescription" style="color:var(--text-2);font-size:12px;line-height:1.6">Submit an image to make a real Gemini API request. No AI result is shown until the request succeeds.</p></section>
+    <section class="card panel">
+        <div class="panel-header"><h2>Image analysis</h2><span class="status-pill warning" id="aiStatus">Ready</span></div>
+        <form class="upload-zone" id="aiUploadForm" enctype="multipart/form-data">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(sentrixCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
+            <div class="upload-zone-inner">
+                <span class="upload-icon"><?= icon('camera', 24) ?></span>
+                <strong>Upload a security image</strong>
+                <p>JPEG, PNG or WebP up to 10 MB. No facial recognition is performed.</p>
+                <input type="file" name="image" id="aiImage" accept="image/jpeg,image/png,image/webp" required>
+                <button class="button primary" type="submit">Analyze image</button>
+            </div>
+        </form>
+    </section>
+    <section class="card panel">
+        <div class="panel-header"><h2>Analysis result</h2><span class="status-pill warning" id="analysisSource">Waiting for image</span></div>
+        <div class="analysis-results" id="analysisResults"><div class="analysis-item"><strong>Status</strong><span>Not submitted</span></div></div>
+        <hr style="border:0;border-top:1px solid var(--border);margin:14px 0">
+        <p id="analysisDescription" style="color:var(--text-2);font-size:12px;line-height:1.6">Submit an image to request an analysis. No result is shown until the request succeeds.</p>
+    </section>
 </div>
+<section class="card panel" style="margin-top:16px">
+    <div class="panel-header"><h2>Your recent analyses</h2></div>
+    <?php if ($queryFailed): ?>
+        <p class="empty-state">Analysis history could not be loaded. Check the database schema and application error log.</p>
+    <?php elseif (!$analyses): ?>
+        <p class="empty-state">No analyses have been recorded for your account.</p>
+    <?php else: ?>
+        <div class="card table-wrap"><table class="data-table"><thead><tr><th>Requested</th><th>Camera / property</th><th>Category / action</th><th>People</th><th>Objects</th><th>Status</th></tr></thead><tbody>
+        <?php foreach ($analyses as $analysis): $objects = json_decode((string) ($analysis['detected_objects'] ?? '[]'), true); ?>
+            <tr>
+                <td><?= htmlspecialchars(date('M j, Y g:i A', strtotime($analysis['requested_at'])), ENT_QUOTES, 'UTF-8') ?></td>
+                <td><?= htmlspecialchars(trim(($analysis['device_name'] ?? 'Manual upload') . ($analysis['property_name'] ? ' · ' . $analysis['property_name'] : '')), ENT_QUOTES, 'UTF-8') ?></td>
+                <td><?= htmlspecialchars(ucwords(str_replace('_', ' ', $analysis['detection_category'])), ENT_QUOTES, 'UTF-8') ?><br><small><?= htmlspecialchars($analysis['recommended_action'] ?? '', ENT_QUOTES, 'UTF-8') ?></small></td>
+                <td><?= $analysis['person_count'] === null ? 'Not reported' : (int) $analysis['person_count'] ?></td>
+                <td><?= is_array($objects) && $objects ? htmlspecialchars(implode(', ', array_filter($objects, 'is_string')), ENT_QUOTES, 'UTF-8') : 'Not reported' ?></td>
+                <td><?= htmlspecialchars(ucfirst($analysis['status']), ENT_QUOTES, 'UTF-8') ?></td>
+            </tr>
+        <?php endforeach; ?>
+        </tbody></table></div>
+    <?php endif; ?>
+</section>
 <script>
 (function () {
     const form = document.getElementById('aiUploadForm');
-    if (!form) return;
-    form.addEventListener('submit', async function (event) {
-        event.preventEvent?.();
+    form?.addEventListener('submit', async function (event) {
         event.preventDefault();
         const status = document.getElementById('aiStatus');
         const source = document.getElementById('analysisSource');
         const results = document.getElementById('analysisResults');
         const description = document.getElementById('analysisDescription');
+        const appendResult = (label, value) => {
+            const row = document.createElement('div');
+            const heading = document.createElement('strong');
+            const detail = document.createElement('span');
+            row.className = 'analysis-item';
+            heading.textContent = label;
+            detail.textContent = value;
+            row.append(heading, detail);
+            results.appendChild(row);
+        };
         status.className = 'status-pill warning';
         status.textContent = 'Processing';
-        source.textContent = 'Contacting Gemini';
-        results.innerHTML = '<div class="analysis-item"><strong>Analysis status</strong><span>Processing</span></div>';
+        source.textContent = 'Contacting analysis service';
+        results.replaceChildren();
+        appendResult('Status', 'Processing');
 
         try {
             const response = await fetch('api/analyze_image.php', { method: 'POST', body: new FormData(form) });
             const payload = await response.json();
-            if (!response.ok || !payload.success) throw new Error(payload.error || 'Gemini analysis failed.');
+            if (!response.ok || !payload.success) throw new Error(payload.error || 'Image analysis failed.');
 
             const analysis = payload.analysis;
             status.className = 'status-pill online';
             status.textContent = 'Complete';
-            source.textContent = 'Real Gemini API';
-            results.innerHTML =
-                '<div class="analysis-item"><strong>People observed</strong><span>' + (analysis.person_count === null ? 'Not reported' : String(analysis.person_count)) + '</span></div>' +
-                '<div class="analysis-item"><strong>Objects detected</strong><span>' + (analysis.detected_objects.length ? analysis.detected_objects.join(', ') : 'None reported') + '</span></div>' +
-                '<div class="analysis-item"><strong>Analysis status</strong><span>Complete</span></div>';
+            source.textContent = 'Gemini Vision';
+            results.replaceChildren();
+            appendResult('Detection category', analysis.category.replaceAll('_', ' '));
+            appendResult('Severity', analysis.severity + ' — ' + analysis.severity_reason);
+            appendResult('People observed', analysis.person_count === null ? 'Not reported' : String(analysis.person_count));
+            appendResult('Objects detected', analysis.detected_objects.length ? analysis.detected_objects.join(', ') : 'None reported');
+            appendResult('Recommended next action', analysis.recommended_action);
             description.textContent = analysis.description;
         } catch (error) {
             status.className = 'status-pill critical';
             status.textContent = 'Failed';
             source.textContent = 'No result';
-            results.innerHTML = '<div class="analysis-item"><strong>Analysis status</strong><span>Failed</span></div>';
-            description.textContent = error.message;
+            results.replaceChildren();
+            appendResult('Status', 'Failed');
+            description.textContent = error instanceof Error ? error.message : 'Image analysis failed.';
         }
     });
 })();
 </script>
-<?php else: ?>
-<div class="intelligence-layout">
-<section class="card panel"><div class="panel-header"><h2>Image analysis</h2><span class="status-pill online">Gemini ready</span></div><div class="upload-zone"><div class="upload-zone-inner"><span class="upload-icon"><?= icon('camera',24) ?></span><strong>Upload a security image</strong><p>Analyze scenes for people, objects and context. No facial recognition is performed.</p><button class="button primary" type="button" data-toast="Choose an image to begin">Select image</button></div></div></section>
-<section class="card panel"><div class="panel-header"><h2>Analysis summary</h2><span class="status-pill warning">Demo result</span></div><div class="analysis-results">
-<div class="analysis-item"><strong>People observed</strong><span>2</span></div><div class="analysis-item"><strong>Objects detected</strong><span>Vehicle, bag</span></div><div class="analysis-item"><strong>Scene type</strong><span>Building entrance</span></div><div class="analysis-item"><strong>Analysis status</strong><span>Complete</span></div>
-</div><hr style="border:0;border-top:1px solid var(--border);margin:14px 0"><p style="color:var(--text-2);font-size:12px;line-height:1.6">Illustrative observation: Two people appear near a covered entrance. This is an AI observation, not a verified security incident.</p></section>
-</div>
-<?php endif; ?>

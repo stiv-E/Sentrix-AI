@@ -44,7 +44,6 @@ Analyze this security camera image. Return only a valid JSON object with this ex
   "description": "plain-language scene description",
   "person_count": null,
   "detected_objects": [],
-  "confidence_values": null,
   "observations": []
 }
 
@@ -53,9 +52,9 @@ Rules:
 - Do not identify or name people.
 - Do not perform facial recognition.
 - detected_objects must contain general object labels only.
-- confidence_values must be an object or null.
-- Include confidence values only if the model itself returns explicit confidence values.
-- Observations must describe visual evidence, not a verified security incident.
+- Do not infer identity, intent, criminality, trespassing or suspicious behavior.
+- Do not generate confidence scores.
+- Observations must describe visible evidence only, not a verified security incident.
 PROMPT;
 
         $payload = [
@@ -161,11 +160,6 @@ PROMPT;
             $detectedObjects = [];
         }
 
-        $confidence = $analysis['confidence_values'] ?? null;
-        if (!is_array($confidence)) {
-            $confidence = null;
-        }
-
         $observations = $analysis['observations'] ?? [];
         if (!is_array($observations)) {
             $observations = [];
@@ -177,7 +171,7 @@ PROMPT;
                 : 'No description was returned.',
             'person_count' => $personCount,
             'detected_objects' => array_values(array_filter($detectedObjects, 'is_string')),
-            'confidence_values' => $confidence,
+            'confidence_values' => null,
             'observations' => array_values(array_filter($observations, 'is_string')),
         ];
     }
