@@ -51,6 +51,77 @@
         messages.scrollTop = messages.scrollHeight;
     }
 
+    // Voice uses the browser's Web Speech API. The controls stay hidden where it is unsupported.
+    const micButton = document.getElementById('analystMicButton');
+    const voiceLang = document.getElementById('analystVoiceLang');
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
+    let speakNextReply = false;
+
+    function stopSpeaking() {
+        if (window.speechSynthesis) window.speechSynthesis.cancel();
+    }
+
+    function speak(text) {
+        if (!window.speechSynthesis) return;
+        stopSpeaking();
+        const utterance = new SpeechSynthesisUtterance(text.replace(/[*#`_]/g, ''));
+        utterance.lang = voiceLang.value;
+        window.speechSynthesis.speak(utterance);
+    }
+
+    function setListening(listening) {
+        micButton.textContent = listening ? '⏹ Stop' : '🎤 Talk';
+        micButton.setAttribute('aria-pressed', String(listening));
+    }
+
+    if (Recognition && micButton && voiceLang) {
+        micButton.hidden = false;
+        voiceLang.hidden = false;
+        micButton.addEventListener('click', () => {
+            if (recognition) {
+                recognition.stop();
+                return;
+            }
+            if (submitButton.disabled) return;
+            stopSpeaking();
+            let transcript = '';
+            let failed = false;
+            recognition = new Recognition();
+            recognition.lang = voiceLang.value;
+            recognition.interimResults = true;
+            recognition.onresult = (event) => {
+                transcript = Array.from(event.results, (result) => result[0].transcript).join('').trim();
+                input.value = transcript.slice(0, 2000);
+            };
+            recognition.onerror = (event) => {
+                failed = true;
+                status.textContent = event.error === 'not-allowed'
+                    ? 'Microphone access is blocked. Allow it in your browser settings.'
+                    : 'Could not hear you (' + event.error + '). Try again or type your question.';
+            };
+            recognition.onend = () => {
+                recognition = null;
+                setListening(false);
+                if (failed) return;
+                if (!transcript) {
+                    status.textContent = 'No speech heard. Try again.';
+                    return;
+                }
+                speakNextReply = true;
+                form.requestSubmit();
+            };
+            try {
+                recognition.start();
+                setListening(true);
+                status.textContent = 'Listening…';
+            } catch (error) {
+                recognition = null;
+                status.textContent = 'The microphone could not start. Type your question instead.';
+            }
+        });
+    }
+
     document.addEventListener('sentrix:analyst-context', (event) => {
         contextField.value = event.detail.context;
         alertField.value = '';
@@ -91,6 +162,9 @@
         event.preventDefault();
         const question = input.value.trim();
         if (!question || submitButton.disabled) return;
+        const readAloud = speakNextReply;
+        speakNextReply = false;
+        stopSpeaking();
 
         appendMessage('user', question);
         status.textContent = 'Analyst is reviewing the context…';
@@ -109,6 +183,9 @@
 
             appendMessage('assistant', payload.reply);
             if (payload.pending_action) offerAction(payload.pending_action);
+            if (readAloud) {
+                speak(payload.pending_action ? payload.reply + ' Tap Confirm to apply.' : payload.reply);
+            }
             history = history.concat(
                 { role: 'user', content: question },
                 { role: 'assistant', content: payload.reply }

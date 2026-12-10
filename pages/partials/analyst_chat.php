@@ -24,7 +24,14 @@
         <input type="hidden" name="history" value="[]">
         <label class="sr-only" for="analystChatInput">Ask the security analyst</label>
         <textarea id="analystChatInput" name="message" rows="2" maxlength="2000" placeholder="Ask a follow-up about this incident…" required></textarea>
-        <button class="button primary" type="submit"><span>Send</span></button>
+        <div class="analyst-chat-actions">
+            <select class="analyst-voice-lang" id="analystVoiceLang" aria-label="Voice language" hidden>
+                <option value="en-KE">English</option>
+                <option value="sw-KE">Kiswahili</option>
+            </select>
+            <button class="button secondary" type="button" id="analystMicButton" aria-pressed="false" hidden>🎤 Talk</button>
+            <button class="button primary" type="submit"><span>Send</span></button>
+        </div>
     </form>
     <p class="analyst-chat-status" id="analystChatStatus" role="status" aria-live="polite"></p>
 </section>
