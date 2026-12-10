@@ -11,7 +11,7 @@ final class GeminiService
     public function __construct(?string $apiKey = null, ?string $model = null, ?string $baseUrl = null)
     {
         $this->apiKey = trim($apiKey ?? (getenv('GEMINI_API_KEY') ?: ''));
-        $this->model = trim($model ?? (getenv('GEMINI_MODEL') ?: 'gemini-2.0-flash'));
+        $this->model = trim($model ?? (getenv('GEMINI_MODEL') ?: 'gemini-3.8-flash'));
         $this->baseUrl = rtrim(
             $baseUrl ?? (getenv('GEMINI_API_BASE_URL') ?: 'https://generativelanguage.googleapis.com/v1beta'),
             '/'

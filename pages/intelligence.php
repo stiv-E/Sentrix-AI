@@ -68,9 +68,73 @@ try {
         </tbody></table></div>
     <?php endif; ?>
 </section>
+<section class="card panel ai-diagnostics" style="margin-top:16px" id="aiDiagnostics">
+    <div class="panel-header">
+        <div><span class="eyebrow">Production diagnostics</span><h2>Gemini integration status</h2></div>
+        <?php if (sentrixCanManageUsers($currentUser)): ?>
+            <button class="button secondary" type="button" id="runAiDiagnostics"><span>Run live tests</span></button>
+        <?php endif; ?>
+    </div>
+    <div class="diagnostic-grid" id="diagnosticGrid">
+        <div class="diagnostic-row"><strong>Database</strong><span class="status-pill warning">Pending test</span></div>
+        <div class="diagnostic-row"><strong>Gemini credential</strong><span class="status-pill warning">Pending test</span></div>
+        <div class="diagnostic-row"><strong>Model</strong><span class="status-pill warning">Pending test</span></div>
+        <div class="diagnostic-row"><strong>Real image analysis</strong><span class="status-pill warning">Pending test</span></div>
+        <div class="diagnostic-row"><strong>Real AI chat</strong><span class="status-pill warning">Pending test</span></div>
+    </div>
+    <p class="diagnostic-note" id="diagnosticNote">Diagnostics call the real configured Gemini service. Credential values are never returned.</p>
+</section>
 <?php include __DIR__ . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'analyst_chat.php'; ?>
 <script>
 (function () {
+    var diagnosticButton = document.getElementById('runAiDiagnostics');
+    var diagnosticGrid = document.getElementById('diagnosticGrid');
+    var diagnosticNote = document.getElementById('diagnosticNote');
+    if (diagnosticButton) {
+        diagnosticButton.addEventListener('click', async function () {
+            diagnosticButton.disabled = true;
+            diagnosticButton.classList.add('is-loading');
+            diagnosticButton.setAttribute('aria-busy', 'true');
+            diagnosticNote.textContent = 'Running live database, Gemini image and Gemini chat tests…';
+            var formData = new FormData();
+            formData.set('csrf_token', document.querySelector('#aiUploadForm [name="csrf_token"]').value);
+            try {
+                var response = await fetch('api/ai_diagnostics.php', { method: 'POST', body: formData });
+                var payload = await response.json();
+                if (!response.ok || !payload.success) throw new Error(payload.error || 'Diagnostics failed');
+                var labels = {
+                    database: 'Database',
+                    credential: 'Gemini credential',
+                    model: 'Model',
+                    image: 'Real image analysis',
+                    chat: 'Real AI chat'
+                };
+                diagnosticGrid.replaceChildren();
+                Object.keys(labels).forEach(function (key) {
+                    var result = payload.statuses[key] || { status: 'NOT CONFIGURED', detail: 'No result returned' };
+                    var row = document.createElement('div');
+                    var label = document.createElement('strong');
+                    var status = document.createElement('span');
+                    var detail = document.createElement('small');
+                    row.className = 'diagnostic-row';
+                    label.textContent = labels[key];
+                    status.textContent = result.status;
+                    status.className = 'status-pill ' + (result.status === 'PASS' ? 'online' : (result.status === 'FAIL' ? 'critical' : 'warning'));
+                    detail.textContent = result.detail || '';
+                    row.append(label, status, detail);
+                    diagnosticGrid.appendChild(row);
+                });
+                diagnosticNote.textContent = 'Live diagnostics completed. PASS means a real service response was received; 503 or quota demand is reported as FAIL.';
+            } catch (error) {
+                diagnosticNote.textContent = error instanceof Error ? error.message : 'Diagnostics could not run';
+            } finally {
+                diagnosticButton.disabled = false;
+                diagnosticButton.classList.remove('is-loading');
+                diagnosticButton.removeAttribute('aria-busy');
+            }
+        });
+    }
+
     const form = document.getElementById('aiUploadForm');
     const imageInput = document.getElementById('aiImage');
     const preview = document.getElementById('imagePreview');

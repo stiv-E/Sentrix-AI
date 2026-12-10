@@ -111,7 +111,7 @@ try {
             $image['id'],
             (int) $device['id'],
             (int) $device['property_id'],
-            trim(getenv('GEMINI_MODEL') ?: 'gemini-2.0-flash'),
+            trim(getenv('GEMINI_MODEL') ?: 'gemini-3.8-flash'),
             $externalReference . ':' . bin2hex(random_bytes(6)),
         ]
     );

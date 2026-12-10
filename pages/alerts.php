@@ -12,6 +12,9 @@ $eventTypes = [
     'vehicle_presence' => 'Vehicle observed',
     'object_observed' => 'Object observed',
     'image_analysis' => 'Any analyzed image',
+    'restricted_area_loitering' => 'DEMO · Restricted-area loitering',
+    'face_obscuration' => 'DEMO · Face covering or facial obstruction',
+    'camera_tampering' => 'DEMO · Camera obstruction or tampering',
 ];
 $severityLevels = ['informational', 'low', 'medium', 'high', 'critical'];
 

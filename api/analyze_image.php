@@ -54,7 +54,7 @@ try {
         [
             $image['id'],
             (int) $currentUser['id'],
-            trim(getenv('GEMINI_MODEL') ?: 'gemini-2.0-flash'),
+            trim(getenv('GEMINI_MODEL') ?: 'gemini-3.8-flash'),
         ]
     );
     $analysisId = (int) $pdo->lastInsertId();
