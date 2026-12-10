@@ -8,6 +8,7 @@ header('Cache-Control: no-store');
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'database.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'auth.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'GeminiService.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'AnalystTools.php';
 sentrixStartSession();
 
 function analystRespond(int $status, array $payload): never
@@ -120,8 +121,15 @@ try {
         $context = implode("\n", $contextParts);
     }
 
-    $reply = (new GeminiService())->chat($message, $context, $history);
-    analystRespond(200, ['success' => true, 'reply' => $reply]);
+    $tools = new SentrixAnalystTools($pdo, $currentUser);
+    $reply = (new GeminiService())->chat(
+        $message,
+        $context,
+        $history,
+        SentrixAnalystTools::declarations(),
+        [$tools, 'execute']
+    );
+    analystRespond(200, ['success' => true, 'reply' => $reply, 'pending_action' => $tools->pendingAction()]);
 } catch (Throwable $exception) {
     error_log('SENTRIX analyst chat failed: ' . $exception->getMessage());
     $message = $exception instanceof RuntimeException

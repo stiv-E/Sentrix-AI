@@ -1,5 +1,6 @@
 <?php
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'AuditLog.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'AlertReview.php';
 
 $alerts = [];
 $rules = [];
@@ -123,42 +124,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$queryFailed) {
                 $actionMessage = 'You cannot update that alert.';
                 $actionFailed = true;
             } else {
-                $pdo->beginTransaction();
-                SentrixDatabase::prepare(
-                    $pdo,
-                    "UPDATE alerts
-                     SET review_status = ?, reviewed_by = ?,
-                         acknowledged_at = CASE WHEN ? IN ('acknowledged', 'resolved', 'dismissed')
-                             THEN COALESCE(acknowledged_at, CURRENT_TIMESTAMP) ELSE acknowledged_at END,
-                         resolved_at = CASE WHEN ? IN ('resolved', 'dismissed')
-                             THEN CURRENT_TIMESTAMP ELSE resolved_at END,
-                         updated_at = CURRENT_TIMESTAMP
-                     WHERE id = ?",
-                    [
-                        $reviewStatus,
-                        (int) $currentUser['id'],
-                        $reviewStatus,
-                        $reviewStatus,
-                        (int) $alert['id'],
-                    ]
-                );
-                if ($alert['event_id'] !== null) {
-                    $eventStatus = $reviewStatus === 'acknowledged' ? 'reviewing' : $reviewStatus;
-                    SentrixDatabase::prepare(
-                        $pdo,
-                        'UPDATE events SET resolution_status = ?, reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ?',
-                        [$eventStatus, (int) $currentUser['id'], (int) $alert['event_id']]
-                    );
-                }
-                sentrixWriteAuditLog(
-                    $pdo,
-                    (int) $currentUser['id'],
-                    (int) $alert['property_id'],
-                    'alert.' . $reviewStatus,
-                    'alert',
-                    (int) $alert['id']
-                );
-                $pdo->commit();
+                sentrixReviewAlert($pdo, $alert, $reviewStatus, (int) $currentUser['id']);
                 $actionMessage = 'The alert response has been recorded.';
             }
         } catch (PDOException $exception) {
