@@ -7,17 +7,10 @@ final class GeminiService
     private string $apiKey;
     private string $model;
     private string $baseUrl;
-    private string $groqApiKey;
-    private string $groqChatModel;
-    private string $groqVisionModel;
-
     public function __construct(
         ?string $apiKey = null,
         ?string $model = null,
-        ?string $baseUrl = null,
-        ?string $groqApiKey = null,
-        ?string $groqChatModel = null,
-        ?string $groqVisionModel = null
+        ?string $baseUrl = null
     ) {
         $this->apiKey = trim($apiKey ?? (getenv('GEMINI_API_KEY') ?: ''));
         $this->model = trim($model ?? (getenv('GEMINI_MODEL') ?: 'gemini-3.8-flash'));
@@ -25,9 +18,6 @@ final class GeminiService
             $baseUrl ?? (getenv('GEMINI_API_BASE_URL') ?: 'https://generativelanguage.googleapis.com/v1beta'),
             '/'
         );
-        $this->groqApiKey = trim($groqApiKey ?? (getenv('GROQ_API_KEY') ?: ''));
-        $this->groqChatModel = trim($groqChatModel ?? (getenv('GROQ_CHAT_MODEL') ?: 'llama-3.3-70b-versatile'));
-        $this->groqVisionModel = trim($groqVisionModel ?? (getenv('GROQ_VISION_MODEL') ?: 'meta-llama/llama-4-scout-17b-16e-instruct'));
     }
 
     public function analyzeImage(string $absoluteImagePath, string $mimeType, ?string $base64Data = null): array
@@ -107,40 +97,7 @@ PROMPT;
                 'analysis' => $this->validateAndNormalizeResponse($response),
             ];
         } catch (Throwable $geminiException) {
-            if ($this->groqApiKey === '') {
-                throw $geminiException;
-            }
-
-            error_log('SENTRIX Gemini unavailable, failing over to Groq...');
-            try {
-                $response = $this->groqRequest($this->groqVisionModel, [
-                    [
-                        'role' => 'system',
-                        'content' => $this->visionSystemPrompt(),
-                    ],
-                    [
-                        'role' => 'user',
-                        'content' => [
-                            ['type' => 'text', 'text' => $prompt],
-                            [
-                                'type' => 'image_url',
-                                'image_url' => [
-                                    'url' => 'data:' . $mimeType . ';base64,' . $base64Data,
-                                ],
-                            ],
-                        ],
-                    ],
-                ], ['type' => 'json_object']);
-
-                return [
-                    'model' => $this->groqVisionModel,
-                    'status' => 'completed',
-                    'analysis' => $this->validateAndNormalizeText($this->groqMessageContent($response)),
-                ];
-            } catch (Throwable $groqException) {
-                error_log('SENTRIX Groq vision request failed: ' . $groqException->getMessage());
-                throw new RuntimeException('Gemini and Groq image analysis requests failed.', 0, $groqException);
-            }
+            throw $geminiException;
         }
     }
 
@@ -200,27 +157,7 @@ PROMPT;
 
             return $text;
         } catch (Throwable $geminiException) {
-            if ($this->groqApiKey === '') {
-                throw $geminiException;
-            }
-
-            error_log('SENTRIX Gemini unavailable, failing over to Groq...');
-            try {
-                $messages = [['role' => 'system', 'content' => $systemPrompt]];
-                foreach ($history as $turn) {
-                    $messages[] = ['role' => $turn['role'], 'content' => $turn['content']];
-                }
-                $messages[] = [
-                    'role' => 'user',
-                    'content' => "Incident context:\n" . ($context !== '' ? $context : 'No incident context has been selected.')
-                        . "\n\nOperator question:\n" . $message,
-                ];
-
-                return $this->groqMessageContent($this->groqRequest($this->groqChatModel, $messages));
-            } catch (Throwable $groqException) {
-                error_log('SENTRIX Groq analyst chat request failed: ' . $groqException->getMessage());
-                throw new RuntimeException('Gemini and Groq analyst chat requests failed.', 0, $groqException);
-            }
+            throw $geminiException;
         }
     }
 
@@ -275,94 +212,6 @@ PROMPT;
         }
 
         return $decoded;
-    }
-
-    private function groqRequest(string $model, array $messages, ?array $responseFormat = null): array
-    {
-        $payload = [
-            'model' => $model,
-            'messages' => $messages,
-            'temperature' => $responseFormat === null ? 0.3 : 0.1,
-        ];
-        if ($responseFormat !== null) {
-            $payload['response_format'] = $responseFormat;
-        }
-
-        $json = json_encode($payload, JSON_UNESCAPED_SLASHES);
-        if ($json === false) {
-            throw new RuntimeException('Unable to prepare the Groq request.');
-        }
-
-        $curl = curl_init('https://api.groq.com/openai/v1/chat/completions');
-        if ($curl === false) {
-            throw new RuntimeException('Unable to initialize the Groq connection.');
-        }
-        curl_setopt_array($curl, [
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => $json,
-            CURLOPT_HTTPHEADER => [
-                'Content-Type: application/json',
-                'Authorization: Bearer ' . $this->groqApiKey,
-            ],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_CONNECTTIMEOUT => 10,
-            CURLOPT_TIMEOUT => 60,
-            CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
-        ]);
-
-        $body = curl_exec($curl);
-        $httpStatus = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
-
-        if ($body === false) {
-            $transportError = curl_error($curl);
-            curl_close($curl);
-            throw new RuntimeException(
-                'Groq request failed due to a connection error: '
-                . ($transportError !== '' ? $transportError : 'transport error')
-            );
-        }
-        curl_close($curl);
-
-        if ($httpStatus < 200 || $httpStatus >= 300) {
-            $errorResponse = json_decode($body, true);
-            $apiMessage = is_array($errorResponse)
-                ? (string) ($errorResponse['error']['message'] ?? 'No error detail returned.')
-                : 'No error detail returned.';
-            throw new RuntimeException(
-                'Groq rejected the request with HTTP ' . $httpStatus . ': ' . substr($apiMessage, 0, 1000)
-            );
-        }
-
-        $decoded = json_decode($body, true);
-        if (!is_array($decoded)) {
-            throw new RuntimeException('Groq returned an invalid response.');
-        }
-
-        return $decoded;
-    }
-
-    private function groqMessageContent(array $response): string
-    {
-        $content = $response['choices'][0]['message']['content'] ?? null;
-        if (is_string($content)) {
-            $text = trim($content);
-        } elseif (is_array($content)) {
-            $text = '';
-            foreach ($content as $part) {
-                if (is_array($part) && is_string($part['text'] ?? null)) {
-                    $text .= $part['text'];
-                }
-            }
-            $text = trim($text);
-        } else {
-            $text = '';
-        }
-
-        if ($text === '') {
-            throw new RuntimeException('Groq returned no usable response content.');
-        }
-
-        return $text;
     }
 
     private function visionSystemPrompt(): string

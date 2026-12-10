@@ -7,7 +7,7 @@ header('Cache-Control: no-store');
 
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'database.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'auth.php';
-require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'GeminiService.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'AiProviderService.php';
 sentrixStartSession();
 
 function analystRespond(int $status, array $payload): never
@@ -120,13 +120,17 @@ try {
         $context = implode("\n", $contextParts);
     }
 
-    $reply = (new GeminiService())->chat($message, $context, $history);
+    $result = AiProviderService::chat($message, $context, $history);
+    $reply = $result['reply'];
     analystRespond(200, ['success' => true, 'reply' => $reply]);
 } catch (Throwable $exception) {
     error_log('SENTRIX analyst chat failed: ' . $exception->getMessage());
-    $message = $exception instanceof RuntimeException
-        && str_contains($exception->getMessage(), 'credentials')
-        ? 'Gemini credentials are not configured.'
-        : 'Analyst chat could not complete the request.';
-    analystRespond(502, ['success' => false, 'error' => $message]);
+    $payload = ['success' => false, 'error' => 'Analyst chat could not complete the request.'];
+    if ($exception instanceof GroqApiException) {
+        $payload['provider'] = 'Groq';
+        $payload['http_status'] = $exception->getHttpStatus();
+        $payload['api_error'] = $exception->getProviderError();
+        $payload['error'] = $exception->getMessage();
+    }
+    analystRespond(502, $payload);
 }

@@ -7,7 +7,7 @@ header('Cache-Control: no-store');
 
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'database.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'auth.php';
-require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'GeminiService.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'AiProviderService.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'ImageStorage.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'SecurityAnalysis.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'EvidenceLinks.php';
@@ -54,12 +54,14 @@ try {
         [
             $image['id'],
             (int) $currentUser['id'],
-            trim(getenv('GEMINI_MODEL') ?: 'gemini-3.8-flash'),
+            AiProviderService::selectedProvider() === 'groq'
+                ? trim(getenv('GROQ_VISION_MODEL') ?: 'qwen/qwen3.8-27b')
+                : trim(getenv('GEMINI_MODEL') ?: 'gemini-3.8-flash'),
         ]
     );
     $analysisId = (int) $pdo->lastInsertId();
 
-    $result = (new GeminiService())->analyzeImage($image['path'], $image['mime_type'], $image['base64_data']);
+    $result = AiProviderService::analyzeImage($image['path'], $image['mime_type'], $image['base64_data']);
     unset($image['base64_data']);
     $analysis = $result['analysis'];
     $category = sentrixClassifyImageAnalysis($analysis);
@@ -131,9 +133,17 @@ try {
         }
     }
 
-    $message = 'Image analysis is unavailable.';
-    if ($exception instanceof RuntimeException && str_contains($exception->getMessage(), 'credentials')) {
-        $message = 'Gemini credentials are not configured.';
+    $payload = [
+        'success' => false,
+        'error' => 'Image analysis is unavailable.',
+        'provider' => AiProviderService::selectedProvider(),
+    ];
+    if ($exception instanceof GroqApiException) {
+        $payload['http_status'] = $exception->getHttpStatus();
+        $payload['api_error'] = $exception->getProviderError();
+        $payload['error'] = $exception->getMessage();
+    } elseif ($exception instanceof RuntimeException && str_contains($exception->getMessage(), 'credentials')) {
+        $payload['error'] = 'The selected AI provider credentials are not configured.';
     }
-    respond($pdo instanceof PDO ? 502 : 503, ['success' => false, 'error' => $message]);
+    respond($pdo instanceof PDO ? 502 : 503, $payload);
 }

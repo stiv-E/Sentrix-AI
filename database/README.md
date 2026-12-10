@@ -29,8 +29,9 @@ GEMINI_API_KEY=
 GEMINI_MODEL=gemini-3.8-flash
 GEMINI_API_BASE_URL=https://generativelanguage.googleapis.com/v1beta
 GROQ_API_KEY=
-GROQ_CHAT_MODEL=llama-3.3-70b-versatile
-GROQ_VISION_MODEL=meta-llama/llama-4-scout-17b-16e-instruct
+GROQ_CHAT_MODEL=openai/gpt-oss-20b
+GROQ_VISION_MODEL=qwen/qwen3.8-27b
+AI_PROVIDER=groq
 WHATSAPP_ACCESS_TOKEN=
 WHATSAPP_PHONE_NUMBER_ID=
 WHATSAPP_API_VERSION=
@@ -38,7 +39,7 @@ WHATSAPP_TEMPLATE_NAME=
 WHATSAPP_TEMPLATE_LANGUAGE=en
 ```
 
-Gemini is the primary provider for image analysis and analyst chat. When a Gemini request fails, the application automatically retries with Groq when `GROQ_API_KEY` is configured, using Groq's OpenAI-compatible endpoint at `https://api.groq.com/openai/v1/chat/completions`. The Groq chat and vision models default to `llama-3.3-70b-versatile` and `meta-llama/llama-4-scout-17b-16e-instruct`. Never commit `.env` or API credentials. Provider keys belong in server-side environment configuration, not database rows or frontend code.
+Set `AI_PROVIDER=groq` to use Groq for both image analysis and analyst chat. Groq uses `https://api.groq.com/openai/v1/chat/completions`; the chat model defaults to `openai/gpt-oss-20b` and the vision model defaults to `qwen/qwen3.8-27b`. Gemini remains available by setting `AI_PROVIDER=gemini`. Never commit `.env` or API credentials. Provider keys belong in server-side environment configuration, not database rows or frontend code.
 
 For Render with Aiven MySQL, set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASS` from the Aiven service connection details in Render's environment settings. Configure `DB_SSL_CA` with the path to Aiven's CA certificate when certificate verification is required. Do not commit the certificate or credentials.
 

@@ -6,7 +6,7 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'database.php';
-require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'GeminiService.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'AiProviderService.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'ImageStorage.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'SecurityAnalysis.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'NotificationService.php';
@@ -111,7 +111,9 @@ try {
             $image['id'],
             (int) $device['id'],
             (int) $device['property_id'],
-            trim(getenv('GEMINI_MODEL') ?: 'gemini-3.8-flash'),
+            AiProviderService::selectedProvider() === 'groq'
+                ? trim(getenv('GROQ_VISION_MODEL') ?: 'qwen/qwen3.8-27b')
+                : trim(getenv('GEMINI_MODEL') ?: 'gemini-3.8-flash'),
             $externalReference . ':' . bin2hex(random_bytes(6)),
         ]
     );
@@ -125,7 +127,7 @@ try {
         [$firmwareVersion, (int) $device['id']]
     );
 
-    $result = (new GeminiService())->analyzeImage($image['path'], $image['mime_type'], $image['base64_data']);
+    $result = AiProviderService::analyzeImage($image['path'], $image['mime_type'], $image['base64_data']);
     unset($image['base64_data']);
     $analysis = $result['analysis'];
     $category = sentrixClassifyImageAnalysis($analysis);
@@ -281,5 +283,15 @@ try {
             error_log('SENTRIX failed to persist device analysis error: ' . $updateException->getMessage());
         }
     }
-    respond(502, ['success' => false, 'error' => 'Device image analysis could not be completed.']);
+    $payload = [
+        'success' => false,
+        'error' => 'Device image analysis could not be completed.',
+        'provider' => AiProviderService::selectedProvider(),
+    ];
+    if ($exception instanceof GroqApiException) {
+        $payload['http_status'] = $exception->getHttpStatus();
+        $payload['api_error'] = $exception->getProviderError();
+        $payload['error'] = $exception->getMessage();
+    }
+    respond(502, $payload);
 }
