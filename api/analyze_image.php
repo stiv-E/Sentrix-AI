@@ -67,12 +67,13 @@ try {
     SentrixDatabase::prepare(
         $pdo,
         "UPDATE image_analyses
-         SET status = 'completed', detection_category = ?, description = ?, person_count = ?,
+         SET status = 'completed', gemini_model = ?, detection_category = ?, description = ?, person_count = ?,
              detected_objects = ?, confidence_values = ?, recommended_action = ?,
              severity_reason = ?, processing_error = NULL, completed_at = CURRENT_TIMESTAMP,
              updated_at = CURRENT_TIMESTAMP
          WHERE id = ?",
         [
+            $result['model'],
             $category,
             $analysis['description'],
             $analysis['person_count'],

@@ -26,6 +26,11 @@ OWNER_SETUP_TOKEN=
 APP_BASE_URL=
 EVIDENCE_SIGNING_KEY=
 GEMINI_API_KEY=
+GEMINI_MODEL=gemini-3.8-flash
+GEMINI_API_BASE_URL=https://generativelanguage.googleapis.com/v1beta
+GROQ_API_KEY=
+GROQ_CHAT_MODEL=llama-3.3-70b-versatile
+GROQ_VISION_MODEL=meta-llama/llama-4-scout-17b-16e-instruct
 WHATSAPP_ACCESS_TOKEN=
 WHATSAPP_PHONE_NUMBER_ID=
 WHATSAPP_API_VERSION=
@@ -33,7 +38,7 @@ WHATSAPP_TEMPLATE_NAME=
 WHATSAPP_TEMPLATE_LANGUAGE=en
 ```
 
-Never commit `.env` or Gemini API credentials. API keys belong in server-side environment configuration, not database rows or frontend code.
+Gemini is the primary provider for image analysis and analyst chat. When a Gemini request fails, the application automatically retries with Groq when `GROQ_API_KEY` is configured, using Groq's OpenAI-compatible endpoint at `https://api.groq.com/openai/v1/chat/completions`. The Groq chat and vision models default to `llama-3.3-70b-versatile` and `meta-llama/llama-4-scout-17b-16e-instruct`. Never commit `.env` or API credentials. Provider keys belong in server-side environment configuration, not database rows or frontend code.
 
 For Render with Aiven MySQL, set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASS` from the Aiven service connection details in Render's environment settings. Configure `DB_SSL_CA` with the path to Aiven's CA certificate when certificate verification is required. Do not commit the certificate or credentials.
 
@@ -68,7 +73,7 @@ After signing in as owner, open `database/test_connection.php` to verify MySQL c
 | `devices` | Cameras, sensors and gateways | Belongs to a property; optional source for events and analyses |
 | `events` | Audit-friendly security and activity history | Belongs to a property; optionally references a device and reviewer |
 | `event_images` | Secure image metadata | Optionally linked to an event, device or uploader |
-| `image_analyses` | Gemini model requests and results | May link to an event and image; stores model, status, description, detections, errors and timestamps |
+| `image_analyses` | AI model requests and results | May link to an event and image; stores the provider model used, status, description, detections, errors and timestamps |
 | `alerts` | Operational alerts and review state | Optionally associated with an event; belongs to a property |
 | `alert_rules` | Per-property event and notification rules | Belongs to a property; optionally created by a user |
 | `notification_logs` | Delivery attempts across channels | Optional alert and recipient references |
