@@ -11,6 +11,8 @@
         <div class="analyst-message assistant">I can help clarify the selected incident, outline immediate checks, and draft an escalation for your security lead.</div>
     </div>
     <div class="analyst-prompts" aria-label="Suggested questions">
+        <button type="button" class="analyst-prompt">What happened in the last 24 hours?</button>
+        <button type="button" class="analyst-prompt">Are all cameras online?</button>
         <button type="button" class="analyst-prompt">What immediate containment steps should we take?</button>
         <button type="button" class="analyst-prompt">Could this be a false positive?</button>
         <button type="button" class="analyst-prompt">Draft an escalation for the security lead.</button>

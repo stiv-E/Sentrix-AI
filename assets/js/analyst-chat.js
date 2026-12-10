@@ -21,6 +21,36 @@
         return message;
     }
 
+    function offerAction(action) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'analyst-prompt analyst-confirm';
+        button.textContent = 'Confirm: ' + action.label;
+        button.addEventListener('click', async () => {
+            button.disabled = true;
+            const data = new FormData();
+            data.set('csrf_token', form.querySelector('[name="csrf_token"]').value);
+            data.set('alert_id', action.alert_id);
+            data.set('status', action.status);
+            try {
+                const response = await fetch('api/alert_action.php', { method: 'POST', body: data });
+                const payload = await response.json();
+                if (!response.ok || !payload.success) {
+                    throw new Error(payload.error || 'The alert could not be updated.');
+                }
+                button.remove();
+                appendMessage('assistant', payload.message);
+                history = history.concat({ role: 'assistant', content: payload.message }).slice(-10);
+                historyField.value = JSON.stringify(history);
+            } catch (error) {
+                button.disabled = false;
+                appendMessage('error', error instanceof Error ? error.message : 'The alert could not be updated.');
+            }
+        });
+        messages.appendChild(button);
+        messages.scrollTop = messages.scrollHeight;
+    }
+
     document.addEventListener('sentrix:analyst-context', (event) => {
         contextField.value = event.detail.context;
         alertField.value = '';
@@ -78,6 +108,7 @@
             }
 
             appendMessage('assistant', payload.reply);
+            if (payload.pending_action) offerAction(payload.pending_action);
             history = history.concat(
                 { role: 'user', content: question },
                 { role: 'assistant', content: payload.reply }
