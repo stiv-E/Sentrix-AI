@@ -98,23 +98,11 @@ function sentrixCanManageSettings(array $user): bool
 
 function sentrixPropertyScope(array $user, string $alias = 'p'): array
 {
-    $userId = (int) ($user['id'] ?? 0);
-    if (($user['role'] ?? '') === 'system_admin') {
+    if (in_array($user['role'] ?? '', ['owner', 'system_admin'], true)) {
         return ["{$alias}.data_source = 'live'", []];
     }
 
-    if (($user['role'] ?? '') === 'owner') {
-        return [
-            "({$alias}.data_source = 'live' AND ({$alias}.owner_user_id = ? OR EXISTS (
-                SELECT 1
-                FROM property_members scoped_member
-                WHERE scoped_member.property_id = {$alias}.id
-                    AND scoped_member.user_id = ?
-                    AND scoped_member.accepted_at IS NOT NULL
-            )))",
-            [$userId, $userId],
-        ];
-    }
+    $userId = (int) ($user['id'] ?? 0);
 
     return [
         "({$alias}.data_source = 'live' AND EXISTS (
@@ -130,7 +118,7 @@ function sentrixPropertyScope(array $user, string $alias = 'p'): array
 
 function sentrixCanManageProperty(PDO $pdo, array $user, int $propertyId): bool
 {
-    if (($user['role'] ?? '') === 'system_admin') {
+    if (in_array($user['role'] ?? '', ['owner', 'system_admin'], true)) {
         return SentrixDatabase::fetchOne(
             $pdo,
             "SELECT id FROM properties WHERE id = ? AND deleted_at IS NULL AND data_source = 'live'",
@@ -151,10 +139,6 @@ function sentrixCanManageProperty(PDO $pdo, array $user, int $propertyId): bool
 
     if ($membership === null) {
         return false;
-    }
-
-    if (($user['role'] ?? '') === 'owner' && (int) $membership['owner_user_id'] === (int) $user['id']) {
-        return true;
     }
 
     return in_array($membership['permission_level'] ?? '', ['owner', 'manager'], true);
@@ -162,7 +146,7 @@ function sentrixCanManageProperty(PDO $pdo, array $user, int $propertyId): bool
 
 function sentrixCanReviewProperty(PDO $pdo, array $user, int $propertyId): bool
 {
-    if (($user['role'] ?? '') === 'system_admin') {
+    if (in_array($user['role'] ?? '', ['owner', 'system_admin'], true)) {
         return SentrixDatabase::fetchOne(
             $pdo,
             "SELECT id FROM properties WHERE id = ? AND deleted_at IS NULL AND data_source = 'live'",
@@ -184,16 +168,12 @@ function sentrixCanReviewProperty(PDO $pdo, array $user, int $propertyId): bool
         return false;
     }
 
-    if (($user['role'] ?? '') === 'owner' && (int) $membership['owner_user_id'] === (int) $user['id']) {
-        return true;
-    }
-
     return in_array($membership['permission_level'] ?? '', ['owner', 'manager', 'operator'], true);
 }
 
 function sentrixManagedProperties(PDO $pdo, array $user): array
 {
-    if (($user['role'] ?? '') === 'system_admin') {
+    if (in_array($user['role'] ?? '', ['owner', 'system_admin'], true)) {
         return SentrixDatabase::fetchAll(
             $pdo,
             "SELECT id, name FROM properties WHERE deleted_at IS NULL AND data_source = 'live' ORDER BY name"

@@ -128,5 +128,8 @@ Security notes
 Never commit .env or API keys.
 Keep uploaded images outside the public web folder in production.
 Do not import database/seed.sql into a production database.
+For local operational baselines, apply migrations through 005 before running
+database/seed_operational_baseline.sql. Baseline rows are explicitly labeled,
+are additive, and are not live hardware observations or WhatsApp consent.
 
 More database detail is in database/README.md.

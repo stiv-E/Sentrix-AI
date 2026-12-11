@@ -5,6 +5,7 @@ $selectedPropertyId = filter_var($_POST['property_id'] ?? $_GET['property_id'] ?
 $message = '';
 $failed = false;
 $severityLevels = ['informational', 'low', 'medium', 'high', 'critical'];
+$recipientRoles = ['Owner', 'Site Manager', 'Guard', 'Operator', 'Other'];
 $eventTypes = [
     'person_presence' => 'Person presence observed',
     'vehicle_presence' => 'Vehicle observed',
@@ -28,6 +29,8 @@ try {
         $propertyId = filter_var($_POST['property_id'] ?? null, FILTER_VALIDATE_INT);
         $userId = filter_var($_POST['user_id'] ?? null, FILTER_VALIDATE_INT);
         $severity = (string) ($_POST['minimum_severity'] ?? '');
+        $roleLabel = trim((string) ($_POST['role_label'] ?? ''));
+        $shiftLabel = trim((string) ($_POST['shift_label'] ?? ''));
         $selectedTypes = $_POST['event_types'] ?? [];
         $allTypes = isset($_POST['all_event_types']);
 
@@ -43,9 +46,14 @@ try {
             http_response_code(403);
             throw new InvalidArgumentException('You cannot manage notification recipients for that property.');
         }
-        if (!in_array($severity, $severityLevels, true) || !is_array($selectedTypes)) {
+        if (
+            !in_array($severity, $severityLevels, true)
+            || !is_array($selectedTypes)
+            || !in_array($roleLabel, $recipientRoles, true)
+            || strlen($shiftLabel) > 80
+        ) {
             http_response_code(422);
-            throw new InvalidArgumentException('Choose a supported severity and event preference.');
+            throw new InvalidArgumentException('Choose a supported role, shift label, severity, and event preference.');
         }
 
         $recipient = SentrixDatabase::fetchOne(
@@ -79,11 +87,13 @@ try {
         SentrixDatabase::prepare(
             $pdo,
             "INSERT INTO property_notification_recipients
-                (property_id, user_id, channel, enabled, minimum_severity, event_types, created_by)
-             VALUES (?, ?, 'whatsapp', ?, ?, ?, ?)
+                (property_id, user_id, channel, enabled, minimum_severity, event_types,
+                 role_label, shift_label, created_by)
+             VALUES (?, ?, 'whatsapp', ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE enabled = VALUES(enabled),
                 minimum_severity = VALUES(minimum_severity),
-                event_types = VALUES(event_types), created_by = VALUES(created_by),
+                event_types = VALUES(event_types), role_label = VALUES(role_label),
+                shift_label = VALUES(shift_label), created_by = VALUES(created_by),
                 updated_at = CURRENT_TIMESTAMP",
             [
                 (int) $propertyId,
@@ -91,6 +101,8 @@ try {
                 isset($_POST['enabled']) ? 1 : 0,
                 $severity,
                 $eventTypesJson,
+                $roleLabel,
+                $shiftLabel !== '' ? $shiftLabel : null,
                 (int) $currentUser['id'],
             ]
         );
@@ -103,7 +115,14 @@ try {
             $pdo,
             "SELECT u.id, u.name, u.email, u.phone_number, u.whatsapp_opt_in,
                     us.whatsapp_notifications_enabled AS personal_enabled,
-                    nr.enabled AS property_enabled, nr.minimum_severity,
+                    nr.id AS property_preference_id, nr.enabled AS property_enabled,
+                    nr.minimum_severity,
+                    COALESCE(nr.role_label,
+                        CASE WHEN p.owner_user_id = u.id THEN 'Owner'
+                             WHEN pm.permission_level = 'manager' THEN 'Site Manager'
+                             WHEN pm.permission_level = 'operator' THEN 'Operator'
+                             ELSE 'Other' END) AS role_label,
+                    nr.shift_label,
                     nr.event_types
              FROM properties p
              INNER JOIN users u ON u.status = 'active' AND u.deleted_at IS NULL
@@ -133,7 +152,7 @@ if (!$properties) {
     http_response_code(403);
 }
 ?>
-<div class="page-header"><div><h1>Notification settings</h1><p>Manage property-scoped WhatsApp recipients. Delivery requires recipient consent and a valid phone number.</p></div></div>
+<div class="page-header"><div><h1>Notification settings</h1><p>Manage authorized property routes. The recipient must opt in under Settings; administrators cannot grant consent on another person’s behalf.</p></div></div>
 <?php if ($message !== ''): ?><div class="card panel <?= $failed ? 'auth-error' : '' ?>" role="status"><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
 <?php if (!$properties): ?>
     <section class="card panel"><h2>No manageable properties</h2><p>Only property owners, managers, and system administrators can manage recipients.</p></section>
@@ -151,29 +170,34 @@ if (!$properties) {
         </form>
         <?php if ($selectedPropertyId && $recipients): ?>
             <div class="card table-wrap"><table class="data-table">
-                <thead><tr><th>Authorized user</th><th>Contact consent</th><th>Property WhatsApp</th><th>Minimum severity</th><th>Event types</th><th></th></tr></thead>
+                <thead><tr><th>Authorized user</th><th>Contact consent</th><th>Role / shift</th><th>Property WhatsApp</th><th>Minimum severity</th><th>Event types</th><th></th></tr></thead>
                 <tbody>
                 <?php foreach ($recipients as $recipient): ?>
                     <?php
                     $storedTypes = json_decode((string) ($recipient['event_types'] ?? ''), true);
                     $selectedTypes = is_array($storedTypes) ? $storedTypes : array_keys($eventTypes);
+                    $hasConsent = (int) $recipient['whatsapp_opt_in'] === 1
+                        && is_string($recipient['phone_number'])
+                        && preg_match('/^\+[1-9][0-9]{7,14}$/', $recipient['phone_number']) === 1;
                     $propertyEnabled = $recipient['property_enabled'] === null
                         ? (int) ($recipient['personal_enabled'] ?? 0)
                         : (int) $recipient['property_enabled'];
+                    $roleLabel = $recipient['role_label'] ?: 'Owner';
                     ?>
                     <tr><td>
                         <strong><?= htmlspecialchars($recipient['name'], ENT_QUOTES, 'UTF-8') ?></strong><br>
                         <small><?= htmlspecialchars($recipient['email'], ENT_QUOTES, 'UTF-8') ?></small>
                     </td><td>
-                        <?= (int) $recipient['whatsapp_opt_in'] === 1 && $recipient['phone_number']
-                            ? 'Consent given · ' . htmlspecialchars($recipient['phone_number'], ENT_QUOTES, 'UTF-8')
-                            : 'No consent or phone number' ?>
-                    </td><td colspan="4">
+                        <label class="preference-check"><input type="checkbox" disabled <?= $hasConsent ? 'checked' : '' ?>><span><?= $hasConsent ? 'Consent on file' : 'Consent required' ?></span></label>
+                        <?php if ($hasConsent): ?><small><?= htmlspecialchars($recipient['phone_number'], ENT_QUOTES, 'UTF-8') ?></small><?php else: ?><small><a href="?page=settings">User manages consent</a></small><?php endif; ?>
+                    </td><td colspan="5">
                         <form method="post" action="?page=notifications" class="notification-recipient-form">
                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(sentrixCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
                             <input type="hidden" name="property_id" value="<?= (int) $selectedPropertyId ?>">
                             <input type="hidden" name="user_id" value="<?= (int) $recipient['id'] ?>">
-                            <label class="preference-check"><input type="checkbox" name="enabled" value="1" <?= $propertyEnabled ? 'checked' : '' ?>><span>Enabled</span></label>
+                            <label class="field"><span>Role</span><select name="role_label"><?php foreach ($recipientRoles as $role): ?><option value="<?= htmlspecialchars($role, ENT_QUOTES, 'UTF-8') ?>" <?= $roleLabel === $role ? 'selected' : '' ?>><?= htmlspecialchars($role, ENT_QUOTES, 'UTF-8') ?></option><?php endforeach; ?></select></label>
+                            <label class="field"><span>Shift</span><input name="shift_label" maxlength="80" placeholder="e.g. Night / On call" value="<?= htmlspecialchars((string) ($recipient['shift_label'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"></label>
+                            <label class="preference-check"><input type="checkbox" name="enabled" value="1" <?= $propertyEnabled ? 'checked' : '' ?> <?= $hasConsent ? '' : 'disabled' ?>><span>Enabled<?= !$hasConsent ? ' · consent required' : '' ?></span></label>
                             <label class="field"><span class="sr-only">Minimum severity</span><select name="minimum_severity">
                                 <?php foreach ($severityLevels as $severity): ?>
                                     <option value="<?= htmlspecialchars($severity, ENT_QUOTES, 'UTF-8') ?>" <?= ($recipient['minimum_severity'] ?? 'high') === $severity ? 'selected' : '' ?>><?= htmlspecialchars(ucfirst($severity), ENT_QUOTES, 'UTF-8') ?></option>
@@ -186,14 +210,14 @@ if (!$properties) {
                                     <label class="preference-check"><input type="checkbox" name="event_types[]" value="<?= htmlspecialchars($eventType, ENT_QUOTES, 'UTF-8') ?>" <?= in_array($eventType, $selectedTypes, true) ? 'checked' : '' ?>><span><?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?></span></label>
                                 <?php endforeach; ?>
                             </details>
-                            <button class="text-button" type="submit">Save</button>
+                            <button class="text-button" type="submit"><?= $recipient['property_preference_id'] === null ? 'Add route' : 'Save route' ?></button>
                         </form>
                     </td></tr>
                 <?php endforeach; ?>
                 </tbody>
             </table></div>
         <?php elseif ($selectedPropertyId): ?>
-            <p class="empty-state">No users with accepted owner, manager, or operator access can receive alerts for this property.</p>
+            <p class="empty-state">No authorized users are available for this property. Add accepted property members first; each user must opt in personally before WhatsApp routing can be enabled.</p>
         <?php endif; ?>
     </section>
 <?php endif; ?>

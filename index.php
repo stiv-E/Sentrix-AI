@@ -4,6 +4,7 @@ $databaseStatus = null;
 
 require_once __DIR__.'/config/database.php';
 require_once __DIR__.'/config/auth.php';
+require_once __DIR__.'/services/OperationalData.php';
 
 try {
     $pdo = sentrixDatabase();
@@ -15,6 +16,7 @@ $currentUser = sentrixRequireAuthentication($pdo ?? null);
 $notificationAlerts = [];
 try {
     [$propertyScope, $propertyParameters] = sentrixPropertyScope($currentUser);
+    $eventSource = sentrixOperationalEventCondition('e');
     $notificationAlerts = SentrixDatabase::fetchAll(
         $pdo,
         "SELECT a.id, a.title, a.severity, a.created_at, p.name AS property_name
@@ -22,7 +24,7 @@ try {
          INNER JOIN properties p ON p.id = a.property_id
          LEFT JOIN events e ON e.id = a.event_id
          WHERE p.deleted_at IS NULL AND a.review_status = 'unreviewed'
-            AND (a.event_id IS NULL OR e.source <> 'demonstration')
+            AND (a.event_id IS NULL OR {$eventSource})
             AND {$propertyScope}
          ORDER BY a.created_at DESC
          LIMIT 5",

@@ -243,9 +243,11 @@ try {
     sentrixRefreshDeviceStatuses($pdo);
 
     [$propertyScope, $propertyParameters] = sentrixPropertyScope($currentUser);
+    $deviceSource = sentrixOperationalDeviceCondition('d');
     $devices = SentrixDatabase::fetchAll(
         $pdo,
-        "SELECT d.id, d.name, d.external_device_key, d.device_type, d.model, d.firmware_version,
+        "SELECT d.id, d.name, d.external_device_key, d.device_type, d.data_source,
+                d.model, d.firmware_version,
                 d.connection_status, d.last_seen_at, d.camera_location, d.description, d.is_active,
                 (d.api_token_hash IS NOT NULL) AS has_token,
                 p.id AS property_id, p.name AS property_name,
@@ -276,7 +278,7 @@ try {
                 ORDER BY latest_image.created_at DESC, latest_image.id DESC
                 LIMIT 1
             )
-         WHERE d.device_type = 'camera' AND d.deleted_at IS NULL AND d.data_source = 'live'
+         WHERE d.device_type = 'camera' AND d.deleted_at IS NULL AND {$deviceSource}
             AND p.deleted_at IS NULL AND {$propertyScope}
          ORDER BY d.is_active DESC, d.name",
         $propertyParameters
@@ -305,7 +307,9 @@ try {
 $deviceCounts = ['online' => 0, 'offline' => 0, 'degraded' => 0, 'unknown' => 0, 'authentication_failed' => 0];
 foreach ($devices as &$device) {
     $status = (string) $device['connection_status'];
-    if (!(bool) $device['is_active']) {
+    if ($device['data_source'] === 'simulation') {
+        $status = (string) $device['connection_status'];
+    } elseif (!(bool) $device['is_active']) {
         $status = 'inactive';
     } elseif (!(bool) $device['has_token']) {
         $status = 'authentication_failed';
@@ -444,7 +448,7 @@ $deviceStatusClasses = [
         $deviceComms = $communicationsByDevice[(int) $device['id']] ?? [];
     ?>
         <tr>
-            <td><strong><?= htmlspecialchars($device['name'], ENT_QUOTES, 'UTF-8') ?></strong><br><small><?= htmlspecialchars($device['external_device_key'], ENT_QUOTES, 'UTF-8') ?></small><br><small><?= htmlspecialchars($device['model'] ?: 'ESP32-CAM', ENT_QUOTES, 'UTF-8') ?> · <?= htmlspecialchars($device['firmware_version'] ?: 'Firmware not reported', ENT_QUOTES, 'UTF-8') ?></small></td>
+            <td><strong><?= htmlspecialchars($device['name'], ENT_QUOTES, 'UTF-8') ?></strong><?php if ($device['data_source'] === 'simulation'): ?> <span class="status-pill warning">Baseline</span><?php endif; ?><br><small><?= htmlspecialchars($device['external_device_key'], ENT_QUOTES, 'UTF-8') ?></small><br><small><?= htmlspecialchars($device['model'] ?: 'ESP32-CAM', ENT_QUOTES, 'UTF-8') ?> · <?= htmlspecialchars($device['firmware_version'] ?: 'Firmware not reported', ENT_QUOTES, 'UTF-8') ?></small></td>
             <td><?= htmlspecialchars($device['property_name'], ENT_QUOTES, 'UTF-8') ?><br><small><?= htmlspecialchars($device['camera_location'] ?: 'Location not set', ENT_QUOTES, 'UTF-8') ?></small></td>
             <td><span class="status-pill <?= $deviceStatusClasses[$status] ?? 'warning' ?>"><?= htmlspecialchars($deviceStatusLabels[$status] ?? ucfirst($status), ENT_QUOTES, 'UTF-8') ?></span><br><small>Heartbeat timeout: <?= (int) $heartbeatTimeout ?>s</small></td>
             <td><?php if ($device['latest_image_id'] !== null): ?><a href="api/device_image.php?image=<?= (int) $device['latest_image_id'] ?>" target="_blank" rel="noopener">View snapshot</a><br><small>Captured: <?= htmlspecialchars($device['latest_image_captured_at'] ?: 'Time not reported', ENT_QUOTES, 'UTF-8') ?><br>Received: <?= htmlspecialchars($device['latest_image_received_at'], ENT_QUOTES, 'UTF-8') ?></small><?php else: ?>No image received<?php endif; ?></td>
@@ -454,6 +458,9 @@ $deviceStatusClasses = [
                 </details>
             </td>
             <td>
+                <?php if ($device['data_source'] === 'simulation'): ?>
+                    <small>Baseline row only. Register a live ESP32-CAM at this sector; its authenticated heartbeat and frames take precedence.</small>
+                <?php else: ?>
                 <details><summary>Edit details</summary>
                     <form method="post" action="?page=cameras" class="device-edit-form">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(sentrixCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
@@ -487,6 +494,7 @@ $deviceStatusClasses = [
                         <button class="text-button danger" type="submit">Revoke token</button>
                     </form>
                 </div>
+                <?php endif; ?>
             </td>
         </tr>
     <?php endforeach; ?>

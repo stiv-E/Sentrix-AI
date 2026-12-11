@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-labelledby="title description">
+  <title id="title">Entryway reference illustration</title>
+  <desc id="description">A generic person silhouette standing near an entry door, shown as an illustration rather than camera evidence.</desc>
+  <defs>
+    <linearGradient id="wall" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#1b2a3d"/>
+      <stop offset="1" stop-color="#101a29"/>
+    </linearGradient>
+    <linearGradient id="door" x1="0" x2="1">
+      <stop offset="0" stop-color="#34445a"/>
+      <stop offset="1" stop-color="#26364a"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="360" fill="url(#wall)"/>
+  <path d="M0 278h640v82H0z" fill="#0b1320"/>
+  <path d="M390 34h183v244H390z" fill="url(#door)" stroke="#71839a" stroke-width="3"/>
+  <path d="M410 53h144v225H410z" fill="#172334" stroke="#54677e" stroke-width="2"/>
+  <circle cx="535" cy="170" r="6" fill="#8fa3b8"/>
+  <path d="M350 278v-16c0-25 16-43 36-43s36 18 36 43v16z" fill="#65c8ef"/>
+  <circle cx="386" cy="195" r="19" fill="#8bb4c9"/>
+  <path d="M367 256h38l19 22h-76z" fill="#4ba8d5"/>
+  <path d="m370 278-9 40h18l12-40m11 0 13 40h18l-9-40" fill="#22364a"/>
+  <path d="M270 278h94m79 0h130" stroke="#40536a" stroke-width="2"/>
+  <path d="M62 64h188v154H62z" fill="#162435" stroke="#40536a" stroke-width="2"/>
+  <path d="M77 79h158v124H77z" fill="#20354b"/>
+  <path d="m77 203 44-48 33 32 28-29 53 45z" fill="#42627b"/>
+</svg>

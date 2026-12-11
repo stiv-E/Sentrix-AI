@@ -7,6 +7,7 @@ $manageableProperties = [];
 $queryFailed = false;
 $actionMessage = '';
 $actionFailed = false;
+$selectedPropertyId = filter_var($_GET['property_id'] ?? null, FILTER_VALIDATE_INT);
 $eventTypes = [
     'person_presence' => 'Person presence observed',
     'vehicle_presence' => 'Vehicle observed',
@@ -30,6 +31,20 @@ try {
 } catch (PDOException $exception) {
     error_log('SENTRIX alert rule properties query failed: ' . $exception->getMessage());
     $queryFailed = true;
+}
+$eventSource = sentrixOperationalEventCondition('e');
+$selectedPropertyFilter = '';
+$selectedPropertyParameters = [];
+if (
+    $selectedPropertyId !== false
+    && $selectedPropertyId !== null
+    && $selectedPropertyId > 0
+    && sentrixCanReviewProperty($pdo, $currentUser, (int) $selectedPropertyId)
+) {
+    $selectedPropertyFilter = ' AND p.id = ?';
+    $selectedPropertyParameters[] = (int) $selectedPropertyId;
+} else {
+    $selectedPropertyId = null;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$queryFailed) {
@@ -117,7 +132,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$queryFailed) {
                 "SELECT a.id, a.event_id, a.property_id
                  FROM alerts a
                  LEFT JOIN events e ON e.id = a.event_id
-                 WHERE a.id = ? AND (a.event_id IS NULL OR e.source <> 'demonstration')",
+                 WHERE a.id = ? AND (a.event_id IS NULL OR {$eventSource})",
                 [(int) $alertId]
             ) : null;
 
@@ -186,23 +201,24 @@ try {
         "SELECT ar.id, ar.event_type, ar.severity, ar.enabled, ar.whatsapp_enabled, p.id AS property_id, p.name AS property_name
          FROM alert_rules ar
          INNER JOIN properties p ON p.id = ar.property_id
-         WHERE p.deleted_at IS NULL AND {$propertyScope}
+         WHERE p.deleted_at IS NULL AND {$propertyScope}{$selectedPropertyFilter}
          ORDER BY p.name, ar.event_type",
-        $propertyParameters
+        array_merge($propertyParameters, $selectedPropertyParameters)
     );
     $alerts = SentrixDatabase::fetchAll(
         $pdo,
-        "SELECT a.id, a.event_id, a.property_id, a.title, a.message, a.severity,
+        "        SELECT a.id, a.event_id, a.property_id, a.title, a.message, a.severity,
+               e.external_reference,
                 a.delivery_status, a.review_status, a.created_at, p.name AS property_name
          FROM alerts a
          INNER JOIN properties p ON p.id = a.property_id
          LEFT JOIN events e ON e.id = a.event_id
          WHERE p.deleted_at IS NULL
-            AND (a.event_id IS NULL OR e.source <> 'demonstration')
-            AND {$propertyScope}
+            AND (a.event_id IS NULL OR {$eventSource})
+            AND {$propertyScope}{$selectedPropertyFilter}
          ORDER BY a.created_at DESC
          LIMIT 100",
-        $propertyParameters
+        array_merge($propertyParameters, $selectedPropertyParameters)
     );
 } catch (PDOException $exception) {
     error_log('SENTRIX alerts query failed: ' . $exception->getMessage());
@@ -236,6 +252,18 @@ foreach ($alerts as $alertSummary) {
         </form>
     </section>
 <?php endif; ?>
+<section class="card panel alert-property-filter">
+    <form method="get" action="index.php" class="toolbar">
+        <input type="hidden" name="page" value="alerts">
+        <label class="field"><span>Property view</span><select name="property_id">
+            <option value="">All authorized properties</option>
+            <?php foreach ($manageableProperties as $property): ?>
+                <option value="<?= (int) $property['id'] ?>" <?= (int) $selectedPropertyId === (int) $property['id'] ? 'selected' : '' ?>><?= htmlspecialchars($property['name'], ENT_QUOTES, 'UTF-8') ?></option>
+            <?php endforeach; ?>
+        </select></label>
+        <button class="button secondary" type="submit">Apply filter</button>
+    </form>
+</section>
 <?php if ($queryFailed): ?>
     <div class="card panel"><span class="eyebrow">Data unavailable</span><h2>Alert records could not be loaded</h2><p>Check that the latest database migrations are applied and review the application error log.</p></div>
 <?php else: ?>
@@ -267,7 +295,7 @@ foreach ($alerts as $alertSummary) {
             <div class="card table-wrap"><table class="data-table"><thead><tr><th>Alert</th><th>Property</th><th>Severity</th><th>Delivery</th><th>Review</th><th>Created</th><th>Response</th></tr></thead><tbody>
             <?php foreach ($alerts as $alert): ?>
                 <tr>
-                    <td><strong><?= htmlspecialchars($alert['title'], ENT_QUOTES, 'UTF-8') ?></strong><?php if ($alert['message']): ?><br><small><?= htmlspecialchars($alert['message'], ENT_QUOTES, 'UTF-8') ?></small><?php endif; ?></td>
+                    <td><strong><?= htmlspecialchars($alert['title'], ENT_QUOTES, 'UTF-8') ?></strong><?php if (sentrixIsBaselineEvent($alert)): ?> <span class="status-pill warning">Baseline</span><?php endif; ?><?php if ($alert['message']): ?><br><small><?= htmlspecialchars($alert['message'], ENT_QUOTES, 'UTF-8') ?></small><?php endif; ?></td>
                     <td><?= htmlspecialchars($alert['property_name'], ENT_QUOTES, 'UTF-8') ?></td>
                     <td><span class="status-pill <?= $alertSeverityClasses[$alert['severity']] ?? '' ?>"><?= htmlspecialchars(ucfirst($alert['severity']), ENT_QUOTES, 'UTF-8') ?></span></td>
                     <td><?= htmlspecialchars(ucfirst($alert['delivery_status']), ENT_QUOTES, 'UTF-8') ?></td>

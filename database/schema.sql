@@ -370,6 +370,8 @@ CREATE TABLE IF NOT EXISTS property_notification_recipients (
     enabled TINYINT(1) NOT NULL DEFAULT 0,
     minimum_severity ENUM('informational', 'low', 'medium', 'high', 'critical') NOT NULL DEFAULT 'high',
     event_types JSON NULL,
+    role_label VARCHAR(80) NULL,
+    shift_label VARCHAR(80) NULL,
     created_by BIGINT UNSIGNED NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -381,5 +383,20 @@ CREATE TABLE IF NOT EXISTS property_notification_recipients (
     CONSTRAINT fk_property_notification_user FOREIGN KEY (user_id)
         REFERENCES users (id) ON UPDATE CASCADE ON DELETE CASCADE,
     CONSTRAINT fk_property_notification_created_by FOREIGN KEY (created_by)
+        REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS property_monitoring_settings (
+    property_id BIGINT UNSIGNED NOT NULL,
+    armed TINYINT(1) NOT NULL DEFAULT 0,
+    schedule_label VARCHAR(120) NULL,
+    zone_overlay JSON NULL,
+    updated_by BIGINT UNSIGNED NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (property_id),
+    CONSTRAINT fk_monitoring_settings_property FOREIGN KEY (property_id)
+        REFERENCES properties (id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_monitoring_settings_updated_by FOREIGN KEY (updated_by)
         REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
