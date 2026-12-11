@@ -395,6 +395,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .device-registration-form { display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));align-items:end;gap:14px; }
 .device-registration-form .button { width:max-content; }
 .rule-guidance { margin:0 0 16px;color:var(--text-2);font-size:12px;line-height:1.55; }
+.notification-recipient-form { display:flex;align-items:flex-start;flex-wrap:wrap;gap:10px; }
+.notification-recipient-form .field select { min-width:140px;padding:0 8px; }
+.notification-recipient-form details { flex-basis:100%;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2); }
+.notification-recipient-form details summary { cursor:pointer;color:var(--text-2);font-size:11px; }
+.notification-recipient-form details .preference-check { margin-top:8px; }
 .filters { display: flex; align-items: center; gap: 8px; }
 .select, .field input, .field select, .field textarea {
     min-height: 38px;
@@ -463,13 +468,26 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .analyst-message.assistant { align-self:flex-start;background:var(--surface); }
 .analyst-message.user { align-self:flex-end;border-color:rgba(59,130,246,.28);background:rgba(59,130,246,.12); }
 .analyst-message.error { align-self:flex-start;border-color:rgba(239,98,98,.28);color:var(--red);background:rgba(239,98,98,.08); }
+.analyst-audio-controls { display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:10px 0;color:var(--text-2);font-size:11px; }
+.analyst-audio-controls label { display:flex;align-items:center;gap:6px; }
+.analyst-audio-controls input { accent-color:var(--blue); }
+.analyst-audio-controls small { color:var(--muted); }
+.analyst-speak-button { display:block;margin-top:8px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;color:var(--text-2);background:var(--surface-2);font-size:10px; }
 @keyframes message-in { from { opacity:0;transform:translateY(5px); } to { opacity:1;transform:none; } }
 .analyst-prompts { display:flex;flex-wrap:wrap;gap:7px;margin:12px 0; }
 .analyst-prompt { padding:7px 9px;border:1px solid var(--border);border-radius:999px;color:var(--text-2);background:var(--surface-2);font-size:11px;transition:all .18s cubic-bezier(.2,.8,.2,1); }
 .analyst-prompt:hover { color:var(--cyan);border-color:rgba(56,189,248,.35);transform:translateY(-1px); }
 .analyst-chat-form { display:grid;grid-template-columns:1fr auto;align-items:end;gap:10px; }
+.analyst-input-group { display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;gap:8px; }
 .analyst-chat-form textarea { width:100%;min-height:44px;max-height:140px;padding:11px 12px;resize:vertical;border:1px solid var(--border-strong);border-radius:9px;outline:0;color:var(--text);background:var(--surface-2); }
 .analyst-chat-form textarea:focus { border-color:var(--cyan);box-shadow:0 0 0 3px rgba(56,189,248,.1); }
+.analyst-voice-controls { display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-width:42px; }
+.analyst-mic-button { width:38px;min-height:38px;display:grid;place-items:center;padding:8px;border:1px solid var(--border-strong);border-radius:9px;color:var(--text-2);background:var(--surface-2); }
+.analyst-mic-button:hover:not(:disabled) { color:var(--cyan);border-color:rgba(56,189,248,.4); }
+.analyst-mic-button svg { width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round; }
+.analyst-mic-stop { width:auto;padding:0 8px;color:var(--red);font-size:10px; }
+.analyst-mic-button[hidden] { display:none; }
+.analyst-mic-status { max-width:180px;color:var(--muted);font-size:9px;line-height:1.3;text-align:center; }
 .analyst-chat-status { min-height:16px;margin:8px 0 0;color:var(--muted);font-size:11px; }
 .sr-only { position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0; }
 .diagnostic-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px; }

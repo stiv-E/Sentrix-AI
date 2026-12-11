@@ -114,11 +114,82 @@ try {
             'Event observation: ' . ($alert['event_description'] ?? 'No linked event description.'),
             'Event time: ' . ($alert['occurred_at'] ?? 'Not available'),
         ];
-        if ($context !== '') {
-            $contextParts[] = 'Additional operator-provided image context: ' . $context;
-        }
         $context = implode("\n", $contextParts);
     }
+
+    $contextParts = [];
+    if ($alertId !== null && $context !== '') {
+        $contextParts[] = 'Selected alert or image-analysis context from the server: ' . $context;
+    }
+
+    $userProvidedContext = trim((string) ($_POST['context'] ?? ''));
+    if ($userProvidedContext !== '') {
+        $contextParts[] = 'Unverified browser-provided image context; not validated as a database record: '
+            . $userProvidedContext;
+    }
+
+    [$propertyScope, $propertyParameters] = sentrixPropertyScope($currentUser, 'p');
+    $recentEvents = SentrixDatabase::fetchAll(
+        $pdo,
+        "SELECT e.event_type, e.severity, e.title, e.description, e.occurred_at,
+                p.name AS property_name, d.name AS device_name
+         FROM events e
+         INNER JOIN properties p ON p.id = e.property_id
+         LEFT JOIN devices d ON d.id = e.device_id
+         WHERE p.deleted_at IS NULL AND e.source <> 'demonstration'
+            AND {$propertyScope}
+         ORDER BY e.occurred_at DESC
+         LIMIT 10",
+        $propertyParameters
+    );
+    $devices = SentrixDatabase::fetchAll(
+        $pdo,
+        "SELECT d.name, d.camera_location, d.connection_status, d.last_seen_at,
+                p.name AS property_name
+         FROM devices d
+         INNER JOIN properties p ON p.id = d.property_id
+         WHERE d.deleted_at IS NULL AND p.deleted_at IS NULL
+            AND {$propertyScope}
+         ORDER BY d.name
+         LIMIT 20",
+        $propertyParameters
+    );
+
+    $databaseContext = ['Authorized database context retrieved for this response; records may be stale.'];
+    if ($recentEvents) {
+        $databaseContext[] = 'Recent recorded events (latest 10):';
+        foreach ($recentEvents as $event) {
+            $databaseContext[] = sprintf(
+                '- %s | %s | %s | %s | %s | %s | %s',
+                $event['occurred_at'],
+                $event['severity'],
+                $event['event_type'],
+                $event['property_name'],
+                $event['device_name'] ?? 'No linked device',
+                $event['title'],
+                $event['description'] ?? 'No event description recorded.'
+            );
+        }
+    } else {
+        $databaseContext[] = 'No recent non-DEMO events were returned for authorized properties.';
+    }
+    if ($devices) {
+        $databaseContext[] = 'Authorized camera/device status (latest stored values):';
+        foreach ($devices as $device) {
+            $databaseContext[] = sprintf(
+                '- %s | %s | %s | status: %s | last seen: %s',
+                $device['property_name'],
+                $device['name'],
+                $device['camera_location'] ?? 'Location not configured',
+                $device['connection_status'],
+                $device['last_seen_at'] ?? 'Never recorded'
+            );
+        }
+    } else {
+        $databaseContext[] = 'No authorized device records were returned.';
+    }
+    $contextParts[] = implode("\n", $databaseContext);
+    $context = implode("\n\n", $contextParts);
 
     $result = AiProviderService::chat($message, $context, $history);
     $reply = $result['reply'];
@@ -129,7 +200,7 @@ try {
     if ($exception instanceof GroqApiException) {
         $payload['provider'] = 'Groq';
         $payload['http_status'] = $exception->getHttpStatus();
-        $payload['api_error'] = $exception->getProviderError();
+        $payload['api_error'] = $exception->getSafeProviderError();
         $payload['error'] = $exception->getMessage();
     }
     analystRespond(502, $payload);

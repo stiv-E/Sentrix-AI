@@ -40,6 +40,7 @@ $navItems = [
     'intelligence' => ['AI Intelligence', 'sparkles'],
     'events' => ['Security Events', 'shield'],
     'alerts' => ['Alerts', 'bell'],
+    'notifications' => ['Notifications', 'bell'],
     'reports' => ['Reports', 'chart'],
     'team' => ['Team & Users', 'users'],
     'settings' => ['Settings', 'settings'],

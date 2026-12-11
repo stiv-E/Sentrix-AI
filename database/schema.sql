@@ -70,6 +70,9 @@ CREATE TABLE IF NOT EXISTS devices (
     name VARCHAR(160) NOT NULL,
     external_device_key VARCHAR(190) NULL,
     api_token_hash CHAR(64) NULL,
+    camera_location VARCHAR(160) NULL,
+    description TEXT NULL,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
     data_source ENUM('live', 'simulation') NOT NULL DEFAULT 'live',
     device_type ENUM('camera', 'sensor', 'gateway', 'other') NOT NULL DEFAULT 'camera',
     model VARCHAR(120) NULL,
@@ -91,6 +94,43 @@ CREATE TABLE IF NOT EXISTS devices (
         REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS device_communications (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    device_id BIGINT UNSIGNED NOT NULL,
+    request_type ENUM('heartbeat', 'event', 'image') NOT NULL,
+    request_nonce CHAR(32) NOT NULL,
+    request_timestamp DATETIME NOT NULL,
+    received_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    is_simulated TINYINT(1) NOT NULL DEFAULT 0,
+    http_status SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+    outcome ENUM('received', 'accepted', 'duplicate', 'authentication_failed', 'rejected', 'rate_limited', 'failed')
+        NOT NULL DEFAULT 'received',
+    detail VARCHAR(255) NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_device_communications_nonce (device_id, request_nonce),
+    KEY idx_device_communications_device_received (device_id, received_at),
+    KEY idx_device_communications_outcome_received (device_id, outcome, received_at),
+    CONSTRAINT fk_device_communications_device FOREIGN KEY (device_id)
+        REFERENCES devices (id) ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS device_heartbeats (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    device_id BIGINT UNSIGNED NOT NULL,
+    communication_id BIGINT UNSIGNED NOT NULL,
+    firmware_version VARCHAR(80) NULL,
+    reported_at DATETIME NULL,
+    sensor_readings JSON NULL,
+    received_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_device_heartbeats_communication (communication_id),
+    KEY idx_device_heartbeats_device_received (device_id, received_at),
+    CONSTRAINT fk_device_heartbeats_device FOREIGN KEY (device_id)
+        REFERENCES devices (id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_device_heartbeats_communication FOREIGN KEY (communication_id)
+        REFERENCES device_communications (id) ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS events (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     property_id BIGINT UNSIGNED NOT NULL,
@@ -103,6 +143,7 @@ CREATE TABLE IF NOT EXISTS events (
     external_reference VARCHAR(190) NULL,
     title VARCHAR(190) NOT NULL,
     description TEXT NULL,
+    sensor_readings JSON NULL,
     ai_generated_summary TEXT NULL,
     occurred_at DATETIME NOT NULL,
     reviewed_at DATETIME NULL,
@@ -252,6 +293,7 @@ CREATE TABLE IF NOT EXISTS alerts (
 CREATE TABLE IF NOT EXISTS notification_logs (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     alert_id BIGINT UNSIGNED NULL,
+    event_id BIGINT UNSIGNED NULL,
     recipient_user_id BIGINT UNSIGNED NULL,
     channel ENUM('in_app', 'whatsapp', 'email', 'sms', 'push', 'webhook') NOT NULL,
     recipient_address VARCHAR(255) NULL,
@@ -268,12 +310,16 @@ CREATE TABLE IF NOT EXISTS notification_logs (
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_notification_logs_alert_status (alert_id, status),
+    KEY idx_notification_logs_event_status (event_id, status),
     KEY idx_notification_logs_recipient_status (recipient_user_id, status),
     KEY idx_notification_logs_channel_status (channel, status),
     KEY idx_notification_logs_provider_message (provider, provider_message_id),
     UNIQUE KEY uq_notification_log_alert_user_channel (alert_id, recipient_user_id, channel),
+    UNIQUE KEY uq_notification_log_event_user_channel (event_id, recipient_user_id, channel),
     CONSTRAINT fk_notification_logs_alert FOREIGN KEY (alert_id)
         REFERENCES alerts (id) ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_notification_logs_event FOREIGN KEY (event_id)
+        REFERENCES events (id) ON UPDATE CASCADE ON DELETE SET NULL,
     CONSTRAINT fk_notification_logs_recipient FOREIGN KEY (recipient_user_id)
         REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -314,4 +360,26 @@ CREATE TABLE IF NOT EXISTS user_settings (
     UNIQUE KEY uq_user_settings_user (user_id),
     CONSTRAINT fk_user_settings_user FOREIGN KEY (user_id)
         REFERENCES users (id) ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS property_notification_recipients (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    property_id BIGINT UNSIGNED NOT NULL,
+    user_id BIGINT UNSIGNED NOT NULL,
+    channel ENUM('whatsapp') NOT NULL DEFAULT 'whatsapp',
+    enabled TINYINT(1) NOT NULL DEFAULT 0,
+    minimum_severity ENUM('informational', 'low', 'medium', 'high', 'critical') NOT NULL DEFAULT 'high',
+    event_types JSON NULL,
+    created_by BIGINT UNSIGNED NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_property_notification_recipient (property_id, user_id, channel),
+    KEY idx_property_notification_enabled (property_id, channel, enabled),
+    CONSTRAINT fk_property_notification_property FOREIGN KEY (property_id)
+        REFERENCES properties (id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_property_notification_user FOREIGN KEY (user_id)
+        REFERENCES users (id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_property_notification_created_by FOREIGN KEY (created_by)
+        REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

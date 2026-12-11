@@ -12,9 +12,16 @@ $eventTypes = [
     'vehicle_presence' => 'Vehicle observed',
     'object_observed' => 'Object observed',
     'image_analysis' => 'Any analyzed image',
-    'restricted_area_loitering' => 'DEMO · Restricted-area loitering',
-    'face_obscuration' => 'DEMO · Face covering or facial obstruction',
-    'camera_tampering' => 'DEMO · Camera obstruction or tampering',
+    'motion_detected' => 'Device motion event',
+    'manual_capture' => 'Device manual capture event',
+    'sensor_event' => 'Device sensor event',
+    'restricted_area_entry' => 'Restricted-area entry (not currently generated)',
+    'restricted_area_loitering' => 'Prolonged presence (not currently generated)',
+    'after_hours_activity' => 'After-hours activity (not currently generated)',
+    'face_obscuration' => 'Face obscuration observation (not currently generated)',
+    'camera_tampering' => 'Camera tampering (not currently generated)',
+    'camera_offline' => 'Camera offline (not currently generated)',
+    'ai_analysis_failure' => 'Critical AI-analysis failure (not currently generated)',
 ];
 $severityLevels = ['informational', 'low', 'medium', 'high', 'critical'];
 
@@ -217,14 +224,14 @@ foreach ($alerts as $alertSummary) {
 <?php if ($manageableProperties): ?>
     <section class="card panel">
         <div class="panel-header"><h2>Configure an alert rule</h2></div>
-        <p class="rule-guidance">Rules match explicit image observations only. Person presence is not treated as wrongdoing, and no identity or intent is inferred. Rules apply to future device captures.</p>
+        <p class="rule-guidance">Rules apply only when a live event source reports the matching type. Current image analysis reports person, vehicle, object, or image observations; unsupported future categories are clearly marked. Person presence is not wrongdoing, and no identity or intent is inferred.</p>
         <form method="post" action="?page=alerts" class="device-registration-form">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(sentrixCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" name="action" value="save_rule">
             <label class="field"><span>Property</span><select name="property_id" required><option value="">Select a property</option><?php foreach ($manageableProperties as $property): ?><option value="<?= (int) $property['id'] ?>"><?= htmlspecialchars($property['name'], ENT_QUOTES, 'UTF-8') ?></option><?php endforeach; ?></select></label>
             <label class="field"><span>Detection category</span><select name="event_type" required><?php foreach ($eventTypes as $eventType => $label): ?><option value="<?= htmlspecialchars($eventType, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?></option><?php endforeach; ?></select></label>
             <label class="field"><span>Severity</span><select name="severity" required><?php foreach ($severityLevels as $severity): ?><option value="<?= htmlspecialchars($severity, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars(ucfirst($severity), ENT_QUOTES, 'UTF-8') ?></option><?php endforeach; ?></select></label>
-            <label class="preference-check"><input type="checkbox" name="whatsapp_enabled" value="1"><span>Send WhatsApp template with evidence link</span></label>
+            <label class="preference-check"><input type="checkbox" name="whatsapp_enabled" value="1"><span>Enable WhatsApp template notification for this event type</span></label>
             <button class="button primary" type="submit">Save rule</button>
         </form>
     </section>

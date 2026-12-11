@@ -21,7 +21,7 @@ try {
     $queryFailed = true;
 }
 ?>
-<div class="page-header"><div><h1>AI intelligence</h1><p>Evidence-based image analysis using the configured Gemini service. Results are observations, not verified incidents.</p></div></div>
+<div class="page-header"><div><h1>AI intelligence</h1><p>Evidence-based image analysis using the configured Groq or Gemini service. Results are observations, not verified incidents.</p></div></div>
 <div class="intelligence-layout">
     <section class="card panel">
         <div class="panel-header"><h2>Image analysis</h2><span class="status-pill warning" id="aiStatus">Ready</span></div>
@@ -187,7 +187,7 @@ try {
             const analysis = payload.analysis;
             status.className = 'status-pill online';
             status.textContent = 'Complete';
-            source.textContent = 'Gemini Vision · ' + payload.model;
+            source.textContent = 'Configured Vision · ' + payload.model;
             results.replaceChildren();
             appendResult('Detection category', String(analysis.category || 'image_analysis').replaceAll('_', ' '));
             appendResult('Severity', analysis.severity + ' — ' + analysis.severity_reason);

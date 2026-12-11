@@ -110,6 +110,7 @@ function sentrixPropertyScope(array $user, string $alias = 'p'): array
                 FROM property_members scoped_member
                 WHERE scoped_member.property_id = {$alias}.id
                     AND scoped_member.user_id = ?
+                    AND scoped_member.accepted_at IS NOT NULL
             )))",
             [$userId, $userId],
         ];
@@ -121,6 +122,7 @@ function sentrixPropertyScope(array $user, string $alias = 'p'): array
             FROM property_members scoped_member
             WHERE scoped_member.property_id = {$alias}.id
                 AND scoped_member.user_id = ?
+                AND scoped_member.accepted_at IS NOT NULL
         ))",
         [$userId],
     ];
@@ -141,7 +143,7 @@ function sentrixCanManageProperty(PDO $pdo, array $user, int $propertyId): bool
         "SELECT p.owner_user_id, pm.permission_level
          FROM properties p
          LEFT JOIN property_members pm
-            ON pm.property_id = p.id AND pm.user_id = ?
+            ON pm.property_id = p.id AND pm.user_id = ? AND pm.accepted_at IS NOT NULL
          WHERE p.id = ? AND p.deleted_at IS NULL AND p.data_source = 'live'
             AND (p.owner_user_id = ? OR pm.user_id = ?)",
         [(int) $user['id'], $propertyId, (int) $user['id'], (int) $user['id']]
@@ -173,7 +175,7 @@ function sentrixCanReviewProperty(PDO $pdo, array $user, int $propertyId): bool
         "SELECT p.owner_user_id, pm.permission_level
          FROM properties p
          LEFT JOIN property_members pm
-            ON pm.property_id = p.id AND pm.user_id = ?
+            ON pm.property_id = p.id AND pm.user_id = ? AND pm.accepted_at IS NOT NULL
          WHERE p.id = ? AND p.deleted_at IS NULL AND p.data_source = 'live'
             AND (p.owner_user_id = ? OR pm.user_id = ?)",
         [(int) $user['id'], $propertyId, (int) $user['id'], (int) $user['id']]
@@ -203,7 +205,7 @@ function sentrixManagedProperties(PDO $pdo, array $user): array
         "SELECT DISTINCT p.id, p.name
          FROM properties p
          LEFT JOIN property_members pm
-            ON pm.property_id = p.id AND pm.user_id = ?
+            ON pm.property_id = p.id AND pm.user_id = ? AND pm.accepted_at IS NOT NULL
          WHERE p.deleted_at IS NULL AND p.data_source = 'live'
             AND (p.owner_user_id = ? OR pm.permission_level IN ('owner', 'manager'))
          ORDER BY p.name",

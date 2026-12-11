@@ -68,7 +68,7 @@ try {
 
 if ($provider === 'groq') {
     $key = trim((string) (getenv('GROQ_API_KEY') ?: ''));
-    $chatModel = trim((string) (getenv('GROQ_CHAT_MODEL') ?: 'openai/gpt-oss-20b'));
+    $chatModel = trim((string) (getenv('GROQ_CHAT_MODEL') ?: 'openai/gpt-oss-120b'));
     $visionModel = trim((string) (getenv('GROQ_VISION_MODEL') ?: 'qwen/qwen3.8-27b'));
     $baseUrl = trim((string) (getenv('GROQ_API_BASE_URL') ?: 'https://api.groq.com/openai/v1/chat/completions'));
 
@@ -102,7 +102,7 @@ if ($provider === 'groq') {
         ];
     } catch (Throwable $exception) {
         $httpStatus = $exception instanceof GroqApiException ? $exception->getHttpStatus() : 0;
-        $apiError = $exception instanceof GroqApiException ? $exception->getProviderError() : $exception->getMessage();
+        $apiError = $exception instanceof GroqApiException ? $exception->getSafeProviderError() : $exception->getMessage();
         error_log('SENTRIX Groq chat diagnostics failure: ' . $exception->getMessage());
         $statuses['chat'] = [
             'status' => 'BLOCKED',
@@ -132,7 +132,7 @@ if ($provider === 'groq') {
         ];
     } catch (Throwable $exception) {
         $httpStatus = $exception instanceof GroqApiException ? $exception->getHttpStatus() : 0;
-        $apiError = $exception instanceof GroqApiException ? $exception->getProviderError() : $exception->getMessage();
+        $apiError = $exception instanceof GroqApiException ? $exception->getSafeProviderError() : $exception->getMessage();
         error_log('SENTRIX Groq vision diagnostics failure: ' . $exception->getMessage());
         $statuses['image'] = [
             'status' => 'BLOCKED',

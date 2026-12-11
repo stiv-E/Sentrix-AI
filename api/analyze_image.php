@@ -140,7 +140,7 @@ try {
     ];
     if ($exception instanceof GroqApiException) {
         $payload['http_status'] = $exception->getHttpStatus();
-        $payload['api_error'] = $exception->getProviderError();
+        $payload['api_error'] = $exception->getSafeProviderError();
         $payload['error'] = $exception->getMessage();
     } elseif ($exception instanceof RuntimeException && str_contains($exception->getMessage(), 'credentials')) {
         $payload['error'] = 'The selected AI provider credentials are not configured.';
