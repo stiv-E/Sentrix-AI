@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'AIChatPolicy.php';
+
 final class GroqApiException extends RuntimeException
 {
     public function __construct(
@@ -20,6 +22,17 @@ final class GroqApiException extends RuntimeException
     public function getProviderError(): string
     {
         return $this->providerError;
+    }
+
+    public function getSafeProviderError(): string
+    {
+        $message = preg_replace('/Bearer\s+\S+/i', 'Bearer [redacted]', $this->providerError) ?? '';
+        $message = preg_replace('/gsk_[A-Za-z0-9_-]+/', '[redacted]', $message) ?? $message;
+        $apiKey = trim((string) (getenv('GROQ_API_KEY') ?: ''));
+        if ($apiKey !== '') {
+            $message = str_replace($apiKey, '[redacted]', $message);
+        }
+        return substr($message, 0, 500);
     }
 }
 
@@ -41,7 +54,7 @@ final class GroqService
             trim($baseUrl ?? (getenv('GROQ_API_BASE_URL') ?: 'https://api.groq.com/openai/v1/chat/completions')),
             '/'
         );
-        $this->chatModel = trim($chatModel ?? (getenv('GROQ_CHAT_MODEL') ?: 'openai/gpt-oss-20b'));
+        $this->chatModel = trim($chatModel ?? (getenv('GROQ_CHAT_MODEL') ?: 'openai/gpt-oss-120b'));
         $this->visionModel = trim($visionModel ?? (getenv('GROQ_VISION_MODEL') ?: 'qwen/qwen3.8-27b'));
 
         if ($this->apiKey === '') {
@@ -51,15 +64,7 @@ final class GroqService
 
     public function chat(string $message, string $context, array $history = []): array
     {
-        $systemPrompt = <<<'PROMPT'
-You are the SENTRIX AI Security Analyst supporting physical security operators.
-Keep answers concise, practical, and specific to the provided incident context.
-Structure responses with an assessment, immediate actions, and escalation guidance when relevant.
-Separate observed facts from possibilities, acknowledge uncertainty, and recommend human verification.
-For ESP32-CAM images triggered by a PIR motion sensor, distinguish visible people, vehicles, animals, and likely false triggers such as lighting or foliage. Motion alone does not confirm a person or intrusion. Give an evidence-based severity and recommended action, and defer final alert severity to configured property rules.
-Do not identify people, infer intent or criminality, or present image observations as verified incidents.
-Do not provide instructions for harming people or bypassing security controls.
-PROMPT;
+        $systemPrompt = sentrixAIChatSystemPrompt();
 
         $messages = [['role' => 'system', 'content' => $systemPrompt]];
         foreach ($history as $turn) {
@@ -129,6 +134,7 @@ Rules:
 - detected_objects must contain general object labels only.
 - Do not generate confidence scores.
 - In observations, identify visible evidence of people, vehicles, animals, or likely false triggers such as lighting, foliage, weather, or image artifacts.
+- If a face covering or face obscuration is clearly visible, describe it as a contextual observation only; do not infer identity, danger, intent, or wrongdoing from it.
 - Suggest human verification and an evidence-based recommended action.
 - Treat ambiguous motion or false triggers as low/informational unless property rules assign otherwise.
 - Do not infer identity, intent, criminality, trespassing, or a verified intrusion from motion or an image alone.

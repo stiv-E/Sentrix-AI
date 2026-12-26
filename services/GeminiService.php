@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'AIChatPolicy.php';
+
 final class GeminiService
 {
     private string $apiKey;
@@ -59,6 +61,7 @@ Rules:
 - detected_objects must contain general object labels only.
 - Do not generate confidence scores.
 - In observations, state whether the PIR-triggered capture appears to show a person, vehicle, animal, or likely false trigger such as lighting, foliage, weather, or image artifacts; explain the visible evidence.
+- If a face covering or face obscuration is clearly visible, describe it as a contextual observation only; do not infer identity, danger, intent, or wrongdoing from it.
 - Include a concise suggested severity and recommended action in observations. Treat ambiguous motion or false triggers as low/informational, and recommend human verification before escalation.
 - Do not infer identity, intent, criminality, trespassing, or a verified intrusion from motion or an image alone.
 PROMPT;
@@ -103,15 +106,7 @@ PROMPT;
 
     public function chat(string $message, string $context, array $history = []): string
     {
-        $systemPrompt = <<<'PROMPT'
-You are the SENTRIX AI Security Analyst supporting physical security operators.
-Keep answers concise, practical, and specific to the provided incident context.
-Structure responses with an assessment, immediate actions, and escalation guidance when relevant.
-Separate observed facts from possibilities, acknowledge uncertainty, and recommend human verification.
-For ESP32-CAM images triggered by a PIR motion sensor, distinguish visible people, vehicles, animals, and likely false triggers such as lighting or foliage. Motion alone does not confirm a person or intrusion. Give an evidence-based severity and recommended action, and defer final alert severity to configured property rules.
-Do not identify people, infer intent or criminality, or present image observations as verified incidents.
-Do not provide instructions for harming people or bypassing security controls.
-PROMPT;
+        $systemPrompt = sentrixAIChatSystemPrompt();
         $contents = [];
         foreach ($history as $turn) {
             $contents[] = [

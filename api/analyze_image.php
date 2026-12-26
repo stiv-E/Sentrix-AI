@@ -89,6 +89,23 @@ try {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
+<<<<<<< HEAD
     error_log('SENTRIX manual image analysis failed (' . get_class($exception) . ').');
     respond(503, ['success' => false, 'error' => 'Image analysis is temporarily unavailable.']);
+=======
+
+    $payload = [
+        'success' => false,
+        'error' => 'Image analysis is unavailable.',
+        'provider' => AiProviderService::selectedProvider(),
+    ];
+    if ($exception instanceof GroqApiException) {
+        $payload['http_status'] = $exception->getHttpStatus();
+        $payload['api_error'] = $exception->getSafeProviderError();
+        $payload['error'] = $exception->getMessage();
+    } elseif ($exception instanceof RuntimeException && str_contains($exception->getMessage(), 'credentials')) {
+        $payload['error'] = 'The selected AI provider credentials are not configured.';
+    }
+    respond($pdo instanceof PDO ? 502 : 503, $payload);
+>>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
 }

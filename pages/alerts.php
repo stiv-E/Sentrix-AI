@@ -7,15 +7,29 @@ $manageableProperties = [];
 $queryFailed = false;
 $actionMessage = '';
 $actionFailed = false;
+$selectedPropertyId = filter_var($_GET['property_id'] ?? null, FILTER_VALIDATE_INT);
 $eventTypes = [
     'person_presence' => 'Person presence observed',
     'vehicle_presence' => 'Vehicle observed',
     'object_observed' => 'Object observed',
     'image_analysis' => 'Any analyzed image',
+<<<<<<< HEAD
     'unknown_face' => 'Unrecognized face (manual verification required)',
     'restricted_area_loitering' => 'DEMO · Restricted-area loitering',
     'face_obscuration' => 'DEMO · Face covering or facial obstruction',
     'camera_tampering' => 'DEMO · Camera obstruction or tampering',
+=======
+    'motion_detected' => 'Device motion event',
+    'manual_capture' => 'Device manual capture event',
+    'sensor_event' => 'Device sensor event',
+    'restricted_area_entry' => 'Restricted-area entry (not currently generated)',
+    'restricted_area_loitering' => 'Prolonged presence (not currently generated)',
+    'after_hours_activity' => 'After-hours activity (not currently generated)',
+    'face_obscuration' => 'Face obscuration observation (not currently generated)',
+    'camera_tampering' => 'Camera tampering (not currently generated)',
+    'camera_offline' => 'Camera offline (not currently generated)',
+    'ai_analysis_failure' => 'Critical AI-analysis failure (not currently generated)',
+>>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
 ];
 $severityLevels = ['informational', 'low', 'medium', 'high', 'critical'];
 
@@ -24,6 +38,20 @@ try {
 } catch (PDOException $exception) {
     error_log('SENTRIX alert rule properties query failed: ' . $exception->getMessage());
     $queryFailed = true;
+}
+$eventSource = sentrixOperationalEventCondition('e');
+$selectedPropertyFilter = '';
+$selectedPropertyParameters = [];
+if (
+    $selectedPropertyId !== false
+    && $selectedPropertyId !== null
+    && $selectedPropertyId > 0
+    && sentrixCanReviewProperty($pdo, $currentUser, (int) $selectedPropertyId)
+) {
+    $selectedPropertyFilter = ' AND p.id = ?';
+    $selectedPropertyParameters[] = (int) $selectedPropertyId;
+} else {
+    $selectedPropertyId = null;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$queryFailed) {
@@ -113,7 +141,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$queryFailed) {
                 "SELECT a.id, a.event_id, a.property_id
                  FROM alerts a
                  LEFT JOIN events e ON e.id = a.event_id
-                 WHERE a.id = ? AND (a.event_id IS NULL OR e.source <> 'demonstration')",
+                 WHERE a.id = ? AND (a.event_id IS NULL OR {$eventSource})",
                 [(int) $alertId]
             ) : null;
 
@@ -183,23 +211,24 @@ try {
                 p.id AS property_id, p.name AS property_name
          FROM alert_rules ar
          INNER JOIN properties p ON p.id = ar.property_id
-         WHERE p.deleted_at IS NULL AND {$propertyScope}
+         WHERE p.deleted_at IS NULL AND {$propertyScope}{$selectedPropertyFilter}
          ORDER BY p.name, ar.event_type",
-        $propertyParameters
+        array_merge($propertyParameters, $selectedPropertyParameters)
     );
     $alerts = SentrixDatabase::fetchAll(
         $pdo,
-        "SELECT a.id, a.event_id, a.property_id, a.title, a.message, a.severity,
+        "        SELECT a.id, a.event_id, a.property_id, a.title, a.message, a.severity,
+               e.external_reference,
                 a.delivery_status, a.review_status, a.created_at, p.name AS property_name
          FROM alerts a
          INNER JOIN properties p ON p.id = a.property_id
          LEFT JOIN events e ON e.id = a.event_id
          WHERE p.deleted_at IS NULL
-            AND (a.event_id IS NULL OR e.source <> 'demonstration')
-            AND {$propertyScope}
+            AND (a.event_id IS NULL OR {$eventSource})
+            AND {$propertyScope}{$selectedPropertyFilter}
          ORDER BY a.created_at DESC
          LIMIT 100",
-        $propertyParameters
+        array_merge($propertyParameters, $selectedPropertyParameters)
     );
 } catch (PDOException $exception) {
     error_log('SENTRIX alerts query failed: ' . $exception->getMessage());
@@ -221,19 +250,35 @@ foreach ($alerts as $alertSummary) {
 <?php if ($manageableProperties): ?>
     <section class="card panel">
         <div class="panel-header"><h2>Configure an alert rule</h2></div>
-        <p class="rule-guidance">Rules match explicit image observations only. Person presence is not treated as wrongdoing, and no identity or intent is inferred. Rules apply to future device captures.</p>
+        <p class="rule-guidance">Rules apply only when a live event source reports the matching type. Current image analysis reports person, vehicle, object, or image observations; unsupported future categories are clearly marked. Person presence is not wrongdoing, and no identity or intent is inferred.</p>
         <form method="post" action="?page=alerts" class="device-registration-form">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(sentrixCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" name="action" value="save_rule">
             <label class="field"><span>Property</span><select name="property_id" required><option value="">Select a property</option><?php foreach ($manageableProperties as $property): ?><option value="<?= (int) $property['id'] ?>"><?= htmlspecialchars($property['name'], ENT_QUOTES, 'UTF-8') ?></option><?php endforeach; ?></select></label>
             <label class="field"><span>Detection category</span><select name="event_type" required><?php foreach ($eventTypes as $eventType => $label): ?><option value="<?= htmlspecialchars($eventType, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?></option><?php endforeach; ?></select></label>
             <label class="field"><span>Severity</span><select name="severity" required><?php foreach ($severityLevels as $severity): ?><option value="<?= htmlspecialchars($severity, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars(ucfirst($severity), ENT_QUOTES, 'UTF-8') ?></option><?php endforeach; ?></select></label>
+<<<<<<< HEAD
             <label class="preference-check"><input type="checkbox" name="whatsapp_enabled" value="1"><span>Send WhatsApp template with evidence link</span></label>
             <label class="preference-check"><input type="checkbox" name="telegram_enabled" value="1"><span>Send Telegram alert</span></label>
+=======
+            <label class="preference-check"><input type="checkbox" name="whatsapp_enabled" value="1"><span>Enable WhatsApp template notification for this event type</span></label>
+>>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
             <button class="button primary" type="submit">Save rule</button>
         </form>
     </section>
 <?php endif; ?>
+<section class="card panel alert-property-filter">
+    <form method="get" action="index.php" class="toolbar">
+        <input type="hidden" name="page" value="alerts">
+        <label class="field"><span>Property view</span><select name="property_id">
+            <option value="">All authorized properties</option>
+            <?php foreach ($manageableProperties as $property): ?>
+                <option value="<?= (int) $property['id'] ?>" <?= (int) $selectedPropertyId === (int) $property['id'] ? 'selected' : '' ?>><?= htmlspecialchars($property['name'], ENT_QUOTES, 'UTF-8') ?></option>
+            <?php endforeach; ?>
+        </select></label>
+        <button class="button secondary" type="submit">Apply filter</button>
+    </form>
+</section>
 <?php if ($queryFailed): ?>
     <div class="card panel"><span class="eyebrow">Data unavailable</span><h2>Alert records could not be loaded</h2><p>Check that the latest database migrations are applied and review the application error log.</p></div>
 <?php else: ?>
@@ -266,7 +311,7 @@ foreach ($alerts as $alertSummary) {
             <div class="card table-wrap"><table class="data-table"><thead><tr><th>Alert</th><th>Property</th><th>Severity</th><th>Delivery</th><th>Review</th><th>Created</th><th>Response</th></tr></thead><tbody>
             <?php foreach ($alerts as $alert): ?>
                 <tr>
-                    <td><strong><?= htmlspecialchars($alert['title'], ENT_QUOTES, 'UTF-8') ?></strong><?php if ($alert['message']): ?><br><small><?= htmlspecialchars($alert['message'], ENT_QUOTES, 'UTF-8') ?></small><?php endif; ?></td>
+                    <td><strong><?= htmlspecialchars($alert['title'], ENT_QUOTES, 'UTF-8') ?></strong><?php if (sentrixIsBaselineEvent($alert)): ?> <span class="status-pill warning">Baseline</span><?php endif; ?><?php if ($alert['message']): ?><br><small><?= htmlspecialchars($alert['message'], ENT_QUOTES, 'UTF-8') ?></small><?php endif; ?></td>
                     <td><?= htmlspecialchars($alert['property_name'], ENT_QUOTES, 'UTF-8') ?></td>
                     <td><span class="status-pill <?= $alertSeverityClasses[$alert['severity']] ?? '' ?>"><?= htmlspecialchars(ucfirst($alert['severity']), ENT_QUOTES, 'UTF-8') ?></span></td>
                     <td><?= htmlspecialchars(ucfirst($alert['delivery_status']), ENT_QUOTES, 'UTF-8') ?></td>

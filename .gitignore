@@ -7,3 +7,4 @@ __pycache__/
 *.py[cod]
 /firmware/sentrix_esp32_cam/sentrix_secrets.h
 /firmware/sentrix_esp32_devkit/sentrix_secrets.h
+firmware/esp32-cam/sentrix_config.h
