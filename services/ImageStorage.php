@@ -2,7 +2,15 @@
 
 declare(strict_types=1);
 
-function sentrixStoreUploadedImage(PDO $pdo, array $upload, ?int $userId, ?int $deviceId, ?string $capturedAt): array
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'CaptureTimestamp.php';
+
+function sentrixStoreUploadedImage(
+    PDO $pdo,
+    array $upload,
+    ?int $userId,
+    ?int $deviceId,
+    ?string $capturedAt
+): array
 {
     $allowedMimeTypes = [
         'image/jpeg' => 'jpg',
@@ -24,22 +32,24 @@ function sentrixStoreUploadedImage(PDO $pdo, array $upload, ?int $userId, ?int $
         throw new UnexpectedValueException('Only JPEG, PNG and WebP images are supported.');
     }
 
-    $imageBytes = file_get_contents($tmpPath);
-    if ($imageBytes === false) {
-        throw new RuntimeException('The uploaded image could not be read.');
+    $dimensions = @getimagesize($tmpPath);
+    $imageTypes = [
+        'image/jpeg' => IMAGETYPE_JPEG,
+        'image/png' => IMAGETYPE_PNG,
+        'image/webp' => IMAGETYPE_WEBP,
+    ];
+    if (
+        !is_array($dimensions)
+        || !isset($dimensions[0], $dimensions[1])
+        || ($dimensions[2] ?? null) !== $imageTypes[$mimeType]
+        || (int) $dimensions[0] < 1
+        || (int) $dimensions[1] < 1
+        || (int) $dimensions[0] * (int) $dimensions[1] > 16_000_000
+    ) {
+        throw new LengthException('The image dimensions are invalid or too large.');
     }
-    $imageBase64 = base64_encode($imageBytes);
-    unset($imageBytes);
 
-    $timestamp = null;
-    if ($capturedAt !== null && $capturedAt !== '') {
-        try {
-            $parsed = new DateTimeImmutable($capturedAt);
-            $timestamp = $parsed->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
-        } catch (Exception $exception) {
-            throw new InvalidArgumentException('The capture timestamp is invalid.');
-        }
-    }
+    $timestamp = sentrixParseCaptureTimestamp($capturedAt);
 
     $sha256 = hash_file('sha256', $tmpPath);
     if (!is_string($sha256)) {
@@ -60,9 +70,8 @@ function sentrixStoreUploadedImage(PDO $pdo, array $upload, ?int $userId, ?int $
         throw new RuntimeException('The uploaded image could not be stored securely.');
     }
 
-    $dimensions = @getimagesize($storedPath);
-    $width = is_array($dimensions) ? (int) $dimensions[0] : null;
-    $height = is_array($dimensions) ? (int) $dimensions[1] : null;
+    $width = (int) $dimensions[0];
+    $height = (int) $dimensions[1];
     $originalName = substr(basename((string) ($upload['name'] ?? 'security-image')), 0, 255);
     $fileSize = filesize($storedPath);
     if ($fileSize === false) {
@@ -94,7 +103,6 @@ function sentrixStoreUploadedImage(PDO $pdo, array $upload, ?int $userId, ?int $
         'path' => $storedPath,
         'hash' => $sha256,
         'mime_type' => $mimeType,
-        'base64_data' => $imageBase64,
         'captured_at' => $timestamp,
     ];
 }

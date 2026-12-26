@@ -7,16 +7,16 @@ Security dashboard: overview, live monitoring, properties, cameras and devices, 
 AI image analysis: scene description, person count and detected objects from JPEG, PNG or WebP images (up to 10 MB)
 ESP32 camera intake: token authenticated endpoint with duplicate capture protection
 Alert rules: choose the severity for each observation type, per property
-WhatsApp alerts: evidence images sent through the WhatsApp Cloud API using signed links that expire after one hour
+Live dashboard alerts: the notification count and list refresh while the dashboard is open, with an in-app alert for newly detected events
+WhatsApp and Telegram alerts: evidence images sent through the WhatsApp Cloud API or Telegram Bot API using signed links that expire after five minutes
 AI Analyst chat: ask questions about an incident or a selected alert
 Role based access: owner, system_admin, admin, operator and viewer accounts, with property level permissions
 
 The AI reports what it sees. It is instructed not to identify people or infer intent, and its output should always be verified by a person.
 
 How it works
-ESP32 camera  >  /api/device_event.php  >  Gemini analysis  >  Event saved
-                                                                  |
-                                        Alert rule matches?  >  Alert  >  WhatsApp (if enabled)
+ESP32 camera  >  /api/device_event.php  >  durable queue  >  Gemini analysis  >  Event saved
+                                                        Alert rule matches?  >  Alert dispatch queue
 
 Observations are classified as person_presence, vehicle_presence, object_observed or image_analysis. No alert is raised until you configure a matching rule.
 
@@ -61,9 +61,9 @@ OWNER_SETUP_TOKEN=a_long_random_string
 With PHP's built in server (local development only):
 
 bash
-php -S localhost:8000
+php -S 127.0.0.1:8000 -t public public/router.php
 
-With XAMPP, place the project folder in htdocs and open it in your browser.
+Run this from the project root. The `public` directory is the document root; do not run the built-in server against the project root because it may serve private files such as `.env`. With XAMPP Apache, place the project folder in htdocs and open it in your browser; the included `.htaccess` denies direct access to `.env`.
 
 With Docker:
 
@@ -71,11 +71,45 @@ bash
 docker build -t sentrix-ai .
 docker run --env-file .env -p 8080:80 sentrix-ai
 
-For Docker, set DB_HOST to a database the container can reach (host.docker.internal on Docker Desktop) and set AI_IMAGE_STORAGE_DIR=/tmp/sentrix-images for testing. Use a persistent volume in production.
+For Docker, set DB_HOST to a database the container can reach (host.docker.internal on Docker Desktop) and set AI_IMAGE_STORAGE_DIR=/var/data/sentrix-images. Attach the same persistent image volume to both the web and worker containers.
 
-5. Create the owner account
+5. Start the background worker
+
+Device-image scene analysis, manual image analysis, and alert delivery use a durable MySQL queue. Run one worker process continuously alongside the web app:
+
+```powershell
+php bin\worker.php
+```
+
+In another terminal, `php bin\worker.php --once` processes at most one ready job. In Docker, start a separate worker container from the same image and environment:
+
+```bash
+docker run --env-file .env -v sentrix-images:/var/data/sentrix-images --entrypoint php sentrix-ai bin/worker.php
+```
+
+Apply database migration `005_background_jobs_and_login_throttle.sql` before starting the worker on an existing database. Device uploads and dashboard image analyses return a queued status; the dashboard polls for completion. If the worker is stopped, jobs remain queued and are retried after it restarts. Delivery uses at-least-once retries, so a provider timeout at the exact moment it accepts a message can still result in a duplicate notification.
+
+For Render, create a separate Background Worker service from the same repository with start command `php bin/worker.php`. Give it the same database and AI/notification environment variables as the web service and mount the same persistent image disk at the same path.
+
+6. Start local face matching (optional)
+
+The face-event endpoint uses a local Python service and does not send face images to the configured scene-analysis provider. In the project root, create a Python environment, install its dependencies, download the pinned YuNet and SFace models, and start the service:
+
+```powershell
+py -3.12 -m venv face_service\.venv
+face_service\.venv\Scripts\python.exe -m pip install -r face_service\requirements.txt
+face_service\.venv\Scripts\python.exe face_service\download_models.py
+face_service\.venv\Scripts\python.exe -m uvicorn face_service.app:app --host 127.0.0.1 --port 8765
+```
+
+Set `FACE_SERVICE_TOKEN` and `FACE_TEMPLATE_ENCRYPTION_KEY` in the root `.env`. Generate a random service token and a base64-encoded 32-byte encryption key locally; keep both private. Bind the Python service only to `127.0.0.1`.
+
+On **Registered faces**, use **Open camera & auto-capture** to take an enrollment photo after the three-second countdown; the file picker remains available as a fallback. Browser camera access requires HTTPS or `localhost` (plain HTTP on a LAN IP is blocked by browsers). The photo is sent only for local embedding and is not retained. `FACE_MATCH_THRESHOLD` must be explicitly configured from a consented, labeled validation set; the sample environment leaves it blank so face matching fails closed until you calibrate it. Do not treat an uncalibrated similarity score as identity verification.
+
+7. Create the owner account
 
 Open /owner_setup.php, enter your setup token and create the account (password of 12 characters or more). Then remove OWNER_SETUP_TOKEN from your environment.
+Create a property from the Properties page before registering cameras under Cameras & Devices.
 
 Environment variables
 Variable	Purpose
@@ -88,22 +122,23 @@ APP_BASE_URL	Public HTTPS address, used in evidence links
 EVIDENCE_SIGNING_KEY	Signs evidence links (32 characters or more)
 WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_API_VERSION	WhatsApp Cloud API
 WHATSAPP_TEMPLATE_NAME, WHATSAPP_TEMPLATE_LANGUAGE	Approved message template
+WHATSAPP_FACE_TEMPLATE_NAME, WHATSAPP_FACE_TEMPLATE_LANGUAGE	Approved text-only face alert template
+TELEGRAM_BOT_TOKEN	Telegram bot alerts
+FACE_SERVICE_URL, FACE_SERVICE_TOKEN	Local Python service URL and shared secret
+FACE_TEMPLATE_ENCRYPTION_KEY, FACE_TEMPLATE_ENCRYPTION_KEY_NEW	Current and temporary replacement embedding keys
+FACE_MATCH_THRESHOLD	Calibrated cosine-match threshold; required for face matching
 Connecting an ESP32 camera
-Sign in and register the camera under Cameras & Devices.
-Save the device token. Put it, with the device key, in your firmware.
-Send a multipart POST to /api/device_event.php.
-bash
-curl -X POST https://your-domain/api/device_event.php \
-  -H "X-Sentrix-Device-Key: YOUR_DEVICE_KEY" \
-  -H "X-Sentrix-Device-Token: YOUR_DEVICE_TOKEN" \
-  -H "X-Sentrix-Capture-ID: capture-0001" \
-  -F "image=@photo.jpg"
+Sign in and register the camera under Cameras & Devices. Put its key/token in the ignored local firmware configuration header, not in the sketch. Device uploads are HMAC-signed over the endpoint, capture ID, a random nonce, and the image SHA-256; the server rejects invalid signatures and reused nonces. Firmware generates these headers automatically. Reuse a capture ID when retrying the same capture. `POST /api/device_event.php` returns `202` with an analysis ID; poll `GET /api/device_result.php?analysis_id=...` with the device key and token to read its status. `captured_at`, when supplied, must be timezone-aware ISO 8601 within the previous 24 hours or five minutes in the future.
 
-Optional fields are captured_at (ISO 8601) and firmware_version. Reuse the same capture ID when retrying so the image is not processed twice.
+An Arduino sketch for an AI-Thinker ESP32-CAM, including setup and upload instructions, is in [firmware/README.md](firmware/README.md). Copy each `sentrix_secrets.example.h` to the ignored `sentrix_secrets.h` in its sketch folder and configure local values there. The examples contain placeholders only.
 
-WhatsApp setup
+WhatsApp and Telegram setup
 
-Create an approved template with an image header and four body parameters: event title, severity, property and explanation. Each recipient must add a phone number in E.164 format, opt in and choose a minimum severity in Settings. Delivery receipts and automatic retries are not yet implemented.
+Create an approved template with an image header and four body parameters: event title, severity, property and explanation. Each recipient must add a phone number in E.164 format, opt in and choose a minimum severity in Settings. The worker retries failed sends up to five times; provider delivery receipts are not implemented. A provider timeout after it accepts a send may cause a duplicate on retry.
+
+For Telegram, create a bot with [@BotFather](https://t.me/BotFather), put its token in the server-side `.env` as `TELEGRAM_BOT_TOKEN`, and start a chat with that bot by sending `/start`. Retrieve your numeric chat ID privately from the bot's `getUpdates` response, then enter it in **Settings**, opt in, and enable Telegram alerts. The bot token appears in the Bot API request URL, so never share that URL or its response. Choose Telegram for each desired rule under **Alerts**. General device alerts can include the evidence image; face alerts contain event details only. Telegram delivery requires the recipient to start the bot first. Only active users who opted in, enabled Telegram alerts, and meet the minimum severity receive alerts.
+
+For WhatsApp face alerts, create a separate approved **text-only** template with the same four body fields and configure `WHATSAPP_FACE_TEMPLATE_NAME`. Face alerts contain event details only; they do not attach the captured face image. Configure an enabled `unknown_face` alert rule with WhatsApp enabled under **Alerts**. Only active users who opted in, enabled WhatsApp alerts, and meet the minimum severity receive it.
 
 Project structure
 api/        JSON endpoints (device intake, image analysis, analyst chat, evidence)
@@ -112,11 +147,14 @@ config/     Database, authentication and example environment file
 database/   Schema, migrations, sample data and database notes
 lib/        Database helpers and audit log
 pages/      Dashboard pages
-services/   Gemini, WhatsApp, image storage and notification logic
+services/   AI providers, local face matching, WhatsApp, Telegram, image storage and notifications
+face_service/ Local Python face detection and embedding service
 index.php   Main application entry point
 Security notes
 Never commit .env or API keys.
 Keep uploaded images outside the public web folder in production.
 Do not import database/seed.sql into a production database.
+Enroll only people who have been informed and have explicitly consented. Face matching can make false matches and is not proof of identity; do not rely on it as the sole control for a physical lock.
+If a credential has been exposed, revoke or rotate it at its authority and provision the replacement on the devices/services. Replacing source text alone does not revoke a token. Rotate face-template encryption keys only during maintenance: stop web/worker traffic, set `FACE_TEMPLATE_ENCRYPTION_KEY_NEW`, run `php bin\rotate_face_key.php`, promote the new key to `FACE_TEMPLATE_ENCRYPTION_KEY`, remove the temporary variable, and restart services. The script re-encrypts templates transactionally without retaining face photos.
 
 More database detail is in database/README.md.

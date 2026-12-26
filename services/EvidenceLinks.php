@@ -15,7 +15,7 @@ function sentrixCreateEvidenceUrl(int $imageId): string
         throw new RuntimeException('Evidence links require an HTTPS application URL.');
     }
 
-    $expires = time() + 3600;
+    $expires = time() + 300;
     $signature = hash_hmac('sha256', $imageId . ':' . $expires, $signingKey);
     return $baseUrl . '/api/evidence.php?image=' . $imageId
         . '&expires=' . $expires . '&signature=' . $signature;
@@ -24,7 +24,7 @@ function sentrixCreateEvidenceUrl(int $imageId): string
 function sentrixIsEvidenceSignatureValid(int $imageId, int $expires, string $signature): bool
 {
     $signingKey = trim(getenv('EVIDENCE_SIGNING_KEY') ?: '');
-    if (strlen($signingKey) < 32 || $expires < time() || $expires > time() + 3600) {
+    if (strlen($signingKey) < 32 || $expires < time() || $expires > time() + 300) {
         return false;
     }
 

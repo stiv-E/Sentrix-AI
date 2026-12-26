@@ -118,7 +118,7 @@ if ($provider === 'groq') {
         aiDiagnosticRespond(200, ['success' => true, 'statuses' => $statuses]);
     }
 
-    $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', true);
+    $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAJklEQVR42u3NMQ0AAAwDoEqv9KrYsQQMkB6LQCAQCAQCgUAg+BIMLd4AWwUPN68AAAAASUVORK5CYII=', true);
     file_put_contents($tempPath, $png !== false ? $png : '');
 
     try {

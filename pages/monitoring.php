@@ -19,6 +19,27 @@ try {
     error_log('SENTRIX monitoring query failed: ' . $exception->getMessage());
     $queryFailed = true;
 }
+$captures = [];
+$capturesLoadFailed = false;
+try {
+    [$capturePropertyScope, $capturePropertyParameters] = sentrixPropertyScope($currentUser);
+    $captures = SentrixDatabase::fetchAll(
+        $pdo,
+        "SELECT ei.id, ei.captured_at, ei.created_at, d.name AS device_name,
+                p.name AS property_name
+         FROM event_images ei
+         INNER JOIN devices d ON d.id = ei.device_id
+         INNER JOIN properties p ON p.id = d.property_id
+         WHERE d.device_type = 'camera' AND d.deleted_at IS NULL AND d.data_source = 'live'
+            AND p.deleted_at IS NULL AND {$capturePropertyScope}
+         ORDER BY COALESCE(ei.captured_at, ei.created_at) DESC, ei.id DESC
+         LIMIT 12",
+        $capturePropertyParameters
+    );
+} catch (PDOException $exception) {
+    error_log('SENTRIX recent camera captures query failed: ' . $exception->getMessage());
+    $capturesLoadFailed = true;
+}
 $monitorStatusClasses = ['online' => 'online', 'offline' => 'critical', 'degraded' => 'warning', 'unknown' => 'warning'];
 $demoCameras = [
     ['name' => 'DEMO · North Gate', 'property_name' => 'DEMO · Harbor Residence', 'connection_status' => 'online', 'last_seen_at' => date('Y-m-d H:i:s'), 'stream_url' => '', 'activity' => 'Person observed at perimeter gate'],
@@ -102,6 +123,32 @@ $demoMode = $cameras === [];
             </section>
         </aside>
     </div>
+    <section class="card panel capture-gallery">
+        <div class="panel-header"><div><h2>Recent captures</h2><p>Latest still images uploaded by your authorized cameras.</p></div><span class="status-pill"><?= count($captures) ?></span></div>
+        <?php if ($capturesLoadFailed): ?>
+            <p class="empty-state">Camera captures could not be loaded. Check the application error log.</p>
+        <?php elseif (!$captures): ?>
+            <p class="empty-state">No camera captures yet. Captures appear here after a device successfully uploads an image.</p>
+        <?php else: ?>
+            <div class="capture-grid">
+                <?php foreach ($captures as $capture):
+                    $captureTime = $capture['captured_at'] ?: $capture['created_at'];
+                    $imageUrl = 'api/capture_image.php?image=' . (int) $capture['id'];
+                ?>
+                    <article class="capture-card">
+                        <a href="<?= htmlspecialchars($imageUrl, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener">
+                            <img src="<?= htmlspecialchars($imageUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($capture['device_name'] . ' camera capture', ENT_QUOTES, 'UTF-8') ?>" loading="lazy">
+                        </a>
+                        <div class="capture-card-meta">
+                            <strong><?= htmlspecialchars($capture['device_name'], ENT_QUOTES, 'UTF-8') ?></strong>
+                            <small><?= htmlspecialchars($capture['property_name'], ENT_QUOTES, 'UTF-8') ?> · <?= htmlspecialchars(date('M j, Y g:i A', strtotime($captureTime)), ENT_QUOTES, 'UTF-8') ?></small>
+                            <a href="<?= htmlspecialchars($imageUrl, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener">Open full image</a>
+                        </div>
+                    </article>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </section>
     <script>
     (function () {
         var resetButton = document.getElementById('resetDemoWorkspace');
@@ -135,17 +182,50 @@ $demoMode = $cameras === [];
                 if (card && card.requestFullscreen) card.requestFullscreen();
             });
         });
+        document.querySelectorAll('.camera-stream-image').forEach(function (image) {
+            var card = image.closest('[data-camera-feed]');
+            var retryTimer = null;
+            var retryAttempt = 0;
+            function setStatus(message) {
+                var status = card && card.querySelector('.feed-live');
+                if (status) status.textContent = message;
+            }
+            function retryStream() {
+                if (retryTimer !== null) return;
+                var delay = Math.min(15000, 1000 * Math.pow(2, Math.min(retryAttempt, 4)));
+                retryAttempt += 1;
+                setStatus('RECONNECTING');
+                retryTimer = window.setTimeout(function () {
+                    retryTimer = null;
+                    var source = new URL(image.src, window.location.href);
+                    source.searchParams.set('_retry', String(Date.now()));
+                    image.src = source.toString();
+                }, delay);
+            }
+            image.addEventListener('error', retryStream);
+            image.addEventListener('load', function () {
+                if (retryTimer !== null) {
+                    window.clearTimeout(retryTimer);
+                    retryTimer = null;
+                }
+                retryAttempt = 0;
+                setStatus('LIVE');
+            });
+            window.addEventListener('pagehide', function () {
+                if (retryTimer !== null) window.clearTimeout(retryTimer);
+            });
+        });
         document.querySelectorAll('[data-camera-refresh]').forEach(function (button) {
             button.addEventListener('click', function () {
                 var card = button.closest('[data-camera-feed]');
                 var image = card && card.querySelector('.camera-stream-image');
                 if (image) {
-                    var source = image.src.split('?')[0];
-                    image.src = source + '?refresh=' + Date.now();
+                    var source = new URL(image.src, window.location.href);
+                    source.searchParams.set('_refresh', String(Date.now()));
+                    image.src = source.toString();
                 }
-                var status = card.querySelector('.feed-live');
-                status.textContent = 'REFRESHED';
-                setTimeout(function () { status.textContent = 'LIVE'; }, 1200);
+                var status = card && card.querySelector('.feed-live');
+                if (status) status.textContent = image ? 'RECONNECTING' : 'NO STREAM';
             });
         });
         document.querySelectorAll('[data-camera-snapshot]').forEach(function (button) {

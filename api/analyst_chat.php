@@ -124,13 +124,6 @@ try {
     $reply = $result['reply'];
     analystRespond(200, ['success' => true, 'reply' => $reply]);
 } catch (Throwable $exception) {
-    error_log('SENTRIX analyst chat failed: ' . $exception->getMessage());
-    $payload = ['success' => false, 'error' => 'Analyst chat could not complete the request.'];
-    if ($exception instanceof GroqApiException) {
-        $payload['provider'] = 'Groq';
-        $payload['http_status'] = $exception->getHttpStatus();
-        $payload['api_error'] = $exception->getProviderError();
-        $payload['error'] = $exception->getMessage();
-    }
-    analystRespond(502, $payload);
+    error_log('SENTRIX analyst chat failed (' . get_class($exception) . ').');
+    analystRespond(502, ['success' => false, 'error' => 'Analyst chat could not complete the request.']);
 }

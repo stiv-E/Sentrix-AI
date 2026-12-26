@@ -1,4 +1,6 @@
 <?php
+ob_start();
+
 $page = isset($_GET['page']) ? preg_replace('/[^a-z-]/', '', strtolower($_GET['page'])) : 'overview';
 $databaseStatus = null;
 
@@ -13,6 +15,7 @@ try {
 }
 $currentUser = sentrixRequireAuthentication($pdo ?? null);
 $notificationAlerts = [];
+$notificationSummary = ['unread_count' => 0, 'latest_id' => 0];
 try {
     [$propertyScope, $propertyParameters] = sentrixPropertyScope($currentUser);
     $notificationAlerts = SentrixDatabase::fetchAll(
@@ -28,6 +31,19 @@ try {
          LIMIT 5",
         $propertyParameters
     );
+    $notificationSummary = SentrixDatabase::fetchOne(
+        $pdo,
+        "SELECT
+            COALESCE(MAX(a.id), 0) AS latest_id,
+            COALESCE(SUM(CASE WHEN a.review_status = 'unreviewed' THEN 1 ELSE 0 END), 0) AS unread_count
+         FROM alerts a
+         INNER JOIN properties p ON p.id = a.property_id
+         LEFT JOIN events e ON e.id = a.event_id
+         WHERE p.deleted_at IS NULL
+            AND (a.event_id IS NULL OR e.source <> 'demonstration')
+            AND {$propertyScope}",
+        $propertyParameters
+    ) ?? $notificationSummary;
 } catch (PDOException $exception) {
     error_log('SENTRIX notification summary query failed: ' . $exception->getMessage());
 }
@@ -37,6 +53,7 @@ $navItems = [
     'monitoring' => ['Live Monitoring', 'video'],
     'properties' => ['Properties', 'building'],
     'cameras' => ['Cameras & Devices', 'camera'],
+    'faces' => ['Registered Faces', 'scan'],
     'intelligence' => ['AI Intelligence', 'sparkles'],
     'events' => ['Security Events', 'shield'],
     'alerts' => ['Alerts', 'bell'],
@@ -60,6 +77,7 @@ $icons = [
     'video' => '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/>',
     'building' => '<path d="M3 21h18M6 21V5l6-2 6 2v16M9 9h.01M15 9h.01M9 13h.01M15 13h.01M9 17h.01M15 17h.01"/>',
     'camera' => '<path d="M14.5 4 16 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3l1.5-3z"/><circle cx="12" cy="13" r="3"/>',
+    'scan' => '<path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><circle cx="12" cy="12" r="4"/><path d="M8 12h8"/>',
     'sparkles' => '<path d="m12 3-1.2 3.8L7 8l3.8 1.2L12 13l1.2-3.8L17 8l-3.8-1.2z"/><path d="m5 14-.7 2.3L2 17l2.3.7L5 20l.7-2.3L8 17l-2.3-.7z"/><path d="m19 13-.7 2.3L16 16l2.3.7L19 19l.7-2.3L22 16l-2.3-.7z"/>',
     'shield' => '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',
     'bell' => '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
@@ -153,9 +171,9 @@ $pageTitle = $navItems[$page][0];
                         <span class="theme-icon-dark"><?= icon('moon', 18) ?></span>
                         <span class="theme-icon-light"><?= icon('sun', 18) ?></span>
                     </button>
-                    <button class="icon-button notification-button" id="notificationButton" type="button" aria-label="Notifications">
+                    <button class="icon-button notification-button" id="notificationButton" type="button" aria-label="Notifications" data-last-alert-id="<?= (int) $notificationSummary['latest_id'] ?>">
                         <?= icon('bell', 19) ?>
-                        <?php if ($notificationAlerts): ?><span class="notification-count"><?= count($notificationAlerts) ?></span><?php endif; ?>
+                        <span class="notification-count" id="notificationCount"<?= (int) $notificationSummary['unread_count'] === 0 ? ' hidden' : '' ?>><?= (int) $notificationSummary['unread_count'] ?></span>
                     </button>
                 </div>
             </header>
@@ -171,13 +189,23 @@ $pageTitle = $navItems[$page][0];
             <strong>Notifications</strong>
             <a href="?page=alerts">View all</a>
         </div>
-        <div class="notification-list">
+        <div class="notification-list" id="notificationList">
             <?php if (!$notificationAlerts): ?><p class="empty-state">No unread alerts.</p><?php endif; ?>
             <?php foreach ($notificationAlerts as $alert): ?>
                 <a class="notification-row unread" href="?page=alerts"><span class="severity-dot <?= htmlspecialchars($alert['severity'], ENT_QUOTES, 'UTF-8') ?>"></span><span><strong><?= htmlspecialchars($alert['title'], ENT_QUOTES, 'UTF-8') ?></strong><small><?= htmlspecialchars($alert['property_name'], ENT_QUOTES, 'UTF-8') ?> · <?= htmlspecialchars(date('M j, g:i A', strtotime($alert['created_at'])), ENT_QUOTES, 'UTF-8') ?></small></span></a>
             <?php endforeach; ?>
         </div>
     </div>
+
+    <aside class="live-alert-toast" id="liveAlertToast" role="alert" aria-live="assertive" hidden>
+        <span class="live-alert-indicator" id="liveAlertIndicator" aria-hidden="true"></span>
+        <div class="live-alert-content">
+            <strong id="liveAlertTitle"></strong>
+            <p id="liveAlertMessage"></p>
+            <a href="?page=alerts">Review alert</a>
+        </div>
+        <button class="live-alert-close" id="liveAlertClose" type="button" aria-label="Dismiss alert">&times;</button>
+    </aside>
 
     <div class="dropdown profile-panel" id="profilePanel" aria-hidden="true">
         <a href="?page=settings">Profile settings</a>

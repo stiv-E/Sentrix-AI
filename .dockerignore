@@ -8,6 +8,11 @@
 
 node_modules/
 vendor/
+private/
+face_service/.venv/
+face_service/models/
+firmware/sentrix_esp32_cam/sentrix_secrets.h
+firmware/sentrix_esp32_devkit/sentrix_secrets.h
 
 .DS_Store
 Thumbs.db

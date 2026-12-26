@@ -7,6 +7,10 @@ $settings = [
     'whatsapp_opt_in' => 0,
     'whatsapp_notifications_enabled' => 0,
     'whatsapp_minimum_severity' => 'high',
+    'telegram_chat_id' => '',
+    'telegram_opt_in' => 0,
+    'telegram_notifications_enabled' => 0,
+    'telegram_minimum_severity' => 'high',
     'email_notifications_enabled' => 1,
     'critical_alert_sound_enabled' => 1,
     'privacy_safe_thumbnails_enabled' => 1,
@@ -25,10 +29,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $whatsappOptIn = isset($_POST['whatsapp_opt_in']) ? 1 : 0;
         $whatsappEnabled = isset($_POST['whatsapp_notifications_enabled']) ? 1 : 0;
         $minimumSeverity = (string) ($_POST['whatsapp_minimum_severity'] ?? 'high');
+        $telegramChatId = trim((string) ($_POST['telegram_chat_id'] ?? ''));
+        $telegramOptIn = isset($_POST['telegram_opt_in']) ? 1 : 0;
+        $telegramEnabled = isset($_POST['telegram_notifications_enabled']) ? 1 : 0;
+        $telegramMinimumSeverity = (string) ($_POST['telegram_minimum_severity'] ?? 'high');
 
-        if (!in_array($timezone, $timezones, true) || !in_array($minimumSeverity, $severityLevels, true)) {
+        if (
+            !in_array($timezone, $timezones, true)
+            || !in_array($minimumSeverity, $severityLevels, true)
+            || !in_array($telegramMinimumSeverity, $severityLevels, true)
+        ) {
             http_response_code(422);
-            $saveMessage = 'Choose a supported time zone and WhatsApp severity threshold.';
+            $saveMessage = 'Choose a supported time zone and notification severity thresholds.';
             $saveFailed = true;
         } elseif (
             ($phoneNumber !== '' && !preg_match('/^\+[1-9][0-9]{7,14}$/', $phoneNumber))
@@ -37,6 +49,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             http_response_code(422);
             $saveMessage = 'Enter a valid phone number in international E.164 format before enabling consent.';
             $saveFailed = true;
+        } elseif (
+            ($telegramChatId !== '' && !preg_match('/^-?[1-9][0-9]{0,19}$/D', $telegramChatId))
+            || ($telegramOptIn === 1 && $telegramChatId === '')
+        ) {
+            http_response_code(422);
+            $saveMessage = 'Enter a valid Telegram chat ID before enabling Telegram consent.';
+            $saveFailed = true;
         } else {
             $settings = [
                 'timezone' => $timezone,
@@ -44,6 +63,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'whatsapp_opt_in' => $whatsappOptIn,
                 'whatsapp_notifications_enabled' => $whatsappEnabled,
                 'whatsapp_minimum_severity' => $minimumSeverity,
+                'telegram_chat_id' => $telegramChatId,
+                'telegram_opt_in' => $telegramOptIn,
+                'telegram_notifications_enabled' => $telegramEnabled,
+                'telegram_minimum_severity' => $telegramMinimumSeverity,
                 'email_notifications_enabled' => isset($_POST['email_notifications_enabled']) ? 1 : 0,
                 'critical_alert_sound_enabled' => isset($_POST['critical_alert_sound_enabled']) ? 1 : 0,
                 'privacy_safe_thumbnails_enabled' => isset($_POST['privacy_safe_thumbnails_enabled']) ? 1 : 0,
@@ -52,10 +75,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->beginTransaction();
                 SentrixDatabase::prepare(
                     $pdo,
-                    'UPDATE users SET phone_number = ?, whatsapp_opt_in = ? WHERE id = ?',
+                    'UPDATE users
+                     SET phone_number = ?, whatsapp_opt_in = ?, telegram_chat_id = ?, telegram_opt_in = ?
+                     WHERE id = ?',
                     [
                         $phoneNumber !== '' ? $phoneNumber : null,
                         $whatsappOptIn,
+                        $telegramChatId !== '' ? $telegramChatId : null,
+                        $telegramOptIn,
                         (int) $currentUser['id'],
                     ]
                 );
@@ -63,14 +90,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo,
                     "INSERT INTO user_settings
                         (user_id, timezone, email_notifications_enabled, whatsapp_notifications_enabled,
-                         whatsapp_minimum_severity, critical_alert_sound_enabled,
+                         whatsapp_minimum_severity, telegram_notifications_enabled,
+                         telegram_minimum_severity, critical_alert_sound_enabled,
                          privacy_safe_thumbnails_enabled)
-                     VALUES (?, ?, ?, ?, ?, ?, ?)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                      ON DUPLICATE KEY UPDATE
                         timezone = VALUES(timezone),
                         email_notifications_enabled = VALUES(email_notifications_enabled),
                         whatsapp_notifications_enabled = VALUES(whatsapp_notifications_enabled),
                         whatsapp_minimum_severity = VALUES(whatsapp_minimum_severity),
+                        telegram_notifications_enabled = VALUES(telegram_notifications_enabled),
+                        telegram_minimum_severity = VALUES(telegram_minimum_severity),
                         critical_alert_sound_enabled = VALUES(critical_alert_sound_enabled),
                         privacy_safe_thumbnails_enabled = VALUES(privacy_safe_thumbnails_enabled)",
                     [
@@ -79,6 +109,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $settings['email_notifications_enabled'],
                         $settings['whatsapp_notifications_enabled'],
                         $settings['whatsapp_minimum_severity'],
+                        $settings['telegram_notifications_enabled'],
+                        $settings['telegram_minimum_severity'],
                         $settings['critical_alert_sound_enabled'],
                         $settings['privacy_safe_thumbnails_enabled'],
                     ]
@@ -101,17 +133,21 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || $saveFailed) {
     try {
         $account = SentrixDatabase::fetchOne(
             $pdo,
-            'SELECT phone_number, whatsapp_opt_in FROM users WHERE id = ?',
+            'SELECT phone_number, whatsapp_opt_in, telegram_chat_id, telegram_opt_in
+             FROM users WHERE id = ?',
             [(int) $currentUser['id']]
         );
         if ($account !== null) {
             $settings['phone_number'] = $account['phone_number'] ?? '';
             $settings['whatsapp_opt_in'] = (int) $account['whatsapp_opt_in'];
+            $settings['telegram_chat_id'] = $account['telegram_chat_id'] ?? '';
+            $settings['telegram_opt_in'] = (int) $account['telegram_opt_in'];
         }
         $storedSettings = SentrixDatabase::fetchOne(
             $pdo,
             'SELECT timezone, email_notifications_enabled, whatsapp_notifications_enabled,
-                    whatsapp_minimum_severity, critical_alert_sound_enabled,
+                    whatsapp_minimum_severity, telegram_notifications_enabled,
+                    telegram_minimum_severity, critical_alert_sound_enabled,
                     privacy_safe_thumbnails_enabled
              FROM user_settings
              WHERE user_id = ?',
@@ -142,6 +178,10 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || $saveFailed) {
         <div class="setting-row"><div class="setting-copy"><strong>WhatsApp consent</strong><small>Confirm that this number may receive security notifications.</small></div><label class="preference-check"><input type="checkbox" name="whatsapp_opt_in" value="1" <?= (int) $settings['whatsapp_opt_in'] === 1 ? 'checked' : '' ?>><span>I consent</span></label></div>
         <div class="setting-row"><div class="setting-copy"><strong>WhatsApp alerts</strong><small>Receive alerts that match your minimum severity.</small></div><label class="preference-check"><input type="checkbox" name="whatsapp_notifications_enabled" value="1" <?= (int) $settings['whatsapp_notifications_enabled'] === 1 ? 'checked' : '' ?>><span>Enabled</span></label></div>
         <div class="setting-row"><div class="setting-copy"><strong>Minimum WhatsApp severity</strong><small>Lower-severity events are not sent to your number.</small></div><select class="select" name="whatsapp_minimum_severity"><?php foreach ($severityLevels as $severity): ?><option value="<?= htmlspecialchars($severity, ENT_QUOTES, 'UTF-8') ?>" <?= $settings['whatsapp_minimum_severity'] === $severity ? 'selected' : '' ?>><?= htmlspecialchars(ucfirst($severity), ENT_QUOTES, 'UTF-8') ?></option><?php endforeach; ?></select></div>
+        <div class="setting-row"><div class="setting-copy"><strong>Telegram chat ID</strong><small>Create a bot, open its chat, send /start, then enter your numeric chat ID.</small></div><input class="select" type="text" name="telegram_chat_id" autocomplete="off" maxlength="64" value="<?= htmlspecialchars($settings['telegram_chat_id'], ENT_QUOTES, 'UTF-8') ?>"></div>
+        <div class="setting-row"><div class="setting-copy"><strong>Telegram consent</strong><small>Confirm that this Telegram chat may receive security notifications.</small></div><label class="preference-check"><input type="checkbox" name="telegram_opt_in" value="1" <?= (int) $settings['telegram_opt_in'] === 1 ? 'checked' : '' ?>><span>I consent</span></label></div>
+        <div class="setting-row"><div class="setting-copy"><strong>Telegram alerts</strong><small>Receive alerts that match your minimum severity. The bot must be started by you first.</small></div><label class="preference-check"><input type="checkbox" name="telegram_notifications_enabled" value="1" <?= (int) $settings['telegram_notifications_enabled'] === 1 ? 'checked' : '' ?>><span>Enabled</span></label></div>
+        <div class="setting-row"><div class="setting-copy"><strong>Minimum Telegram severity</strong><small>Lower-severity events are not sent to your chat.</small></div><select class="select" name="telegram_minimum_severity"><?php foreach ($severityLevels as $severity): ?><option value="<?= htmlspecialchars($severity, ENT_QUOTES, 'UTF-8') ?>" <?= $settings['telegram_minimum_severity'] === $severity ? 'selected' : '' ?>><?= htmlspecialchars(ucfirst($severity), ENT_QUOTES, 'UTF-8') ?></option><?php endforeach; ?></select></div>
         <?php foreach ([
             'email_notifications_enabled' => ['Email notifications', 'Receive alert summaries and system updates.'],
             'critical_alert_sound_enabled' => ['Critical alert sounds', 'Enable an audible signal for critical events.'],

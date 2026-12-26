@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'database.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'auth.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'LoginThrottle.php';
 sentrixStartSession();
 
 if (isset($_SESSION['user_id'])) {
@@ -19,47 +20,52 @@ if (isset($_SESSION['user_id'])) {
 }
 
 $error = '';
-$attempts = $_SESSION['login_attempts'] ?? [];
-$attempts = is_array($attempts) ? array_filter($attempts, static fn ($time) => is_int($time) && $time > time() - 600) : [];
-$_SESSION['login_attempts'] = array_values($attempts);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!sentrixVerifyCsrfToken($_POST['csrf_token'] ?? null)) {
         http_response_code(400);
         $error = 'Your sign-in request expired. Refresh the page and try again.';
-    } elseif (count($_SESSION['login_attempts']) >= 5) {
-        http_response_code(429);
-        $error = 'Too many unsuccessful attempts. Wait a few minutes before trying again.';
     } else {
-        $email = filter_var(trim((string) ($_POST['email'] ?? '')), FILTER_VALIDATE_EMAIL);
+        $emailInput = trim((string) ($_POST['email'] ?? ''));
+        $email = filter_var($emailInput, FILTER_VALIDATE_EMAIL);
         $password = (string) ($_POST['password'] ?? '');
 
         try {
-            $user = $email === false ? null : SentrixDatabase::fetchOne(
-                sentrixDatabase(),
-                "SELECT id, name, email, password_hash, role
-                 FROM users
-                 WHERE email = ? AND status = 'active' AND deleted_at IS NULL",
-                [$email]
+            $pdo = sentrixDatabase();
+            $throttleKeys = sentrixLoginThrottleKeys(
+                $emailInput,
+                (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown')
             );
-
-            if ($user !== null && password_verify($password, (string) $user['password_hash'])) {
-                SentrixDatabase::prepare(
-                    sentrixDatabase(),
-                    'UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?',
-                    [(int) $user['id']]
+            if (sentrixLoginIsThrottled($pdo, $throttleKeys)) {
+                http_response_code(429);
+                $error = 'Too many unsuccessful attempts. Wait a few minutes before trying again.';
+            } else {
+                $user = $email === false ? null : SentrixDatabase::fetchOne(
+                    $pdo,
+                    "SELECT id, name, email, password_hash, role
+                     FROM users
+                     WHERE email = ? AND status = 'active' AND deleted_at IS NULL",
+                    [$email]
                 );
-                session_regenerate_id(true);
-                $_SESSION['user_id'] = (int) $user['id'];
-                $_SESSION['last_activity'] = time();
-                $_SESSION['login_attempts'] = [];
-                $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-                header('Location: index.php');
-                exit;
-            }
 
-            $_SESSION['login_attempts'][] = time();
-            $error = 'Email or password is incorrect.';
+                if ($user !== null && password_verify($password, (string) $user['password_hash'])) {
+                    SentrixDatabase::prepare(
+                        $pdo,
+                        'UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?',
+                        [(int) $user['id']]
+                    );
+                    sentrixClearLoginFailures($pdo, $throttleKeys);
+                    session_regenerate_id(true);
+                    $_SESSION['user_id'] = (int) $user['id'];
+                    $_SESSION['last_activity'] = time();
+                    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+                    header('Location: index.php');
+                    exit;
+                }
+
+                sentrixRecordLoginFailure($pdo, $throttleKeys);
+                $error = 'Email or password is incorrect.';
+            }
         } catch (Throwable $exception) {
             error_log('SENTRIX sign-in failed: ' . $exception->getMessage());
             $error = 'Sign-in is temporarily unavailable. Check the database configuration and try again.';

@@ -91,19 +91,24 @@ foreach ($devices as $device) {
     $deviceCounts[$deviceStatus] = ($deviceCounts[$deviceStatus] ?? 0) + 1;
 }
 ?>
-<div class="page-header"><div><h1>Cameras &amp; devices</h1><p>Register ESP32 cameras and view their latest reported connection status.</p></div></div>
+<div class="page-header">
+    <div><h1>Cameras &amp; devices</h1><p>Register ESP32 cameras and view their latest reported connection status.</p></div>
+    <?php if ($manageableProperties): ?>
+        <button class="button primary" id="deviceRegistrationToggle" type="button" aria-controls="deviceRegistration" aria-expanded="<?= $deviceError !== '' ? 'true' : 'false' ?>"><?= $deviceError !== '' ? 'Cancel' : 'Add device' ?></button>
+    <?php endif; ?>
+</div>
 <?php if ($deviceSetup): ?>
     <div class="card panel" role="status">
         <span class="eyebrow">Device credential · shown once</span>
         <h2>Save this token in your ESP32 configuration</h2>
-        <p>Send image uploads to <code>/api/device_event.php</code> as multipart field <code>image</code>, with headers <code>X-Sentrix-Device-Key</code> and <code>X-Sentrix-Device-Token</code>.</p>
+        <p>Configure your ESP32 to POST JPEG images to <code>/api/device_event.php</code> using multipart field <code>image</code> and the device key and token headers below.</p>
         <p>Device key: <code><?= htmlspecialchars($deviceSetup['key'], ENT_QUOTES, 'UTF-8') ?></code></p>
         <p>Device token: <code><?= htmlspecialchars($deviceSetup['token'], ENT_QUOTES, 'UTF-8') ?></code></p>
     </div>
 <?php endif; ?>
 <?php if ($deviceError !== ''): ?><div class="card panel auth-error" role="alert"><?= htmlspecialchars($deviceError, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
 <?php if ($manageableProperties): ?>
-    <section class="card panel device-registration">
+    <section class="card panel device-registration" id="deviceRegistration"<?= $deviceError === '' ? ' hidden' : '' ?>>
         <div class="panel-header"><h2>Register an ESP32 camera</h2></div>
         <form method="post" action="?page=cameras" class="device-registration-form">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(sentrixCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">

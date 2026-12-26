@@ -22,8 +22,6 @@ final class WhatsAppCloudService
             $this->accessToken === ''
             || $this->phoneNumberId === ''
             || !preg_match('/^v[0-9]+\.[0-9]+$/', $this->apiVersion)
-            || !preg_match('/^[a-z0-9_]+$/', $this->templateName)
-            || $this->templateLanguage === ''
         ) {
             throw new RuntimeException('WhatsApp Cloud API settings are incomplete.');
         }
@@ -37,9 +35,82 @@ final class WhatsAppCloudService
         string $description,
         string $evidenceUrl
     ): string {
+        if (
+            !preg_match('/^[a-z0-9_]+$/', $this->templateName)
+            || $this->templateLanguage === ''
+        ) {
+            throw new RuntimeException('WhatsApp evidence template settings are incomplete.');
+        }
+
+        return $this->sendTemplate(
+            $recipient,
+            $title,
+            $severity,
+            $property,
+            $description,
+            $this->templateName,
+            $this->templateLanguage,
+            $evidenceUrl
+        );
+    }
+
+    public function sendFaceAlertTemplate(
+        string $recipient,
+        string $title,
+        string $severity,
+        string $property,
+        string $description
+    ): string {
+        $templateName = trim(getenv('WHATSAPP_FACE_TEMPLATE_NAME') ?: '');
+        $templateLanguage = trim(getenv('WHATSAPP_FACE_TEMPLATE_LANGUAGE') ?: 'en');
+        if (!preg_match('/^[a-z0-9_]+$/', $templateName) || $templateLanguage === '') {
+            throw new RuntimeException('WhatsApp face alert template settings are incomplete.');
+        }
+
+        return $this->sendTemplate(
+            $recipient,
+            $title,
+            $severity,
+            $property,
+            $description,
+            $templateName,
+            $templateLanguage,
+            null
+        );
+    }
+
+    private function sendTemplate(
+        string $recipient,
+        string $title,
+        string $severity,
+        string $property,
+        string $description,
+        string $templateName,
+        string $templateLanguage,
+        ?string $evidenceUrl
+    ): string {
         if (!preg_match('/^\+[1-9][0-9]{7,14}$/', $recipient)) {
             throw new InvalidArgumentException('The WhatsApp recipient number is invalid.');
         }
+
+        $components = [];
+        if ($evidenceUrl !== null) {
+            $components[] = [
+                'type' => 'header',
+                'parameters' => [
+                    ['type' => 'image', 'image' => ['link' => $evidenceUrl]],
+                ],
+            ];
+        }
+        $components[] = [
+            'type' => 'body',
+            'parameters' => [
+                ['type' => 'text', 'text' => mb_substr($title, 0, 180)],
+                ['type' => 'text', 'text' => ucfirst($severity)],
+                ['type' => 'text', 'text' => mb_substr($property, 0, 160)],
+                ['type' => 'text', 'text' => mb_substr($description, 0, 700)],
+            ],
+        ];
 
         $payload = [
             'messaging_product' => 'whatsapp',
@@ -47,25 +118,9 @@ final class WhatsAppCloudService
             'to' => ltrim($recipient, '+'),
             'type' => 'template',
             'template' => [
-                'name' => $this->templateName,
-                'language' => ['code' => $this->templateLanguage],
-                'components' => [
-                    [
-                        'type' => 'header',
-                        'parameters' => [
-                            ['type' => 'image', 'image' => ['link' => $evidenceUrl]],
-                        ],
-                    ],
-                    [
-                        'type' => 'body',
-                        'parameters' => [
-                            ['type' => 'text', 'text' => mb_substr($title, 0, 180)],
-                            ['type' => 'text', 'text' => ucfirst($severity)],
-                            ['type' => 'text', 'text' => mb_substr($property, 0, 160)],
-                            ['type' => 'text', 'text' => mb_substr($description, 0, 700)],
-                        ],
-                    ],
-                ],
+                'name' => $templateName,
+                'language' => ['code' => $templateLanguage],
+                'components' => $components,
             ],
         ];
 

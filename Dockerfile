@@ -12,13 +12,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN printf 'upload_max_filesize=10M\npost_max_size=12M\nmax_execution_time=120\n' \
     > /usr/local/etc/php/conf.d/sentrix.ini
 
-# Use the project root as the Apache document root
-ENV APACHE_DOCUMENT_ROOT=/var/www/html
+# Expose only the public routing entry point through Apache.
+ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
 
 # Allow the application's .htaccess rules to work
-RUN printf '<Directory /var/www/html>\n\
+RUN sed -ri 's!/var/www/html!/var/www/html/public!g' /etc/apache2/sites-available/*.conf /etc/apache2/apache2.conf \
+    && printf '<Directory /var/www/html/public>\n\
     AllowOverride All\n\
     Require all granted\n\
+    DirectoryIndex router.php\n\
 </Directory>\n' > /etc/apache2/conf-available/sentrix.conf \
     && a2enconf sentrix
 

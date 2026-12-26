@@ -12,6 +12,7 @@ $eventTypes = [
     'vehicle_presence' => 'Vehicle observed',
     'object_observed' => 'Object observed',
     'image_analysis' => 'Any analyzed image',
+    'unknown_face' => 'Unrecognized face (manual verification required)',
     'restricted_area_loitering' => 'DEMO · Restricted-area loitering',
     'face_obscuration' => 'DEMO · Face covering or facial obstruction',
     'camera_tampering' => 'DEMO · Camera obstruction or tampering',
@@ -51,10 +52,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$queryFailed) {
                 SentrixDatabase::prepare(
                     $pdo,
                     'INSERT INTO alert_rules
-                        (property_id, created_by, event_type, severity, enabled, whatsapp_enabled)
-                     VALUES (?, ?, ?, ?, 1, ?)
+                        (property_id, created_by, event_type, severity, enabled, whatsapp_enabled, telegram_enabled)
+                     VALUES (?, ?, ?, ?, 1, ?, ?)
                      ON DUPLICATE KEY UPDATE severity = VALUES(severity),
                         enabled = 1, whatsapp_enabled = VALUES(whatsapp_enabled),
+                        telegram_enabled = VALUES(telegram_enabled),
                         updated_at = CURRENT_TIMESTAMP',
                     [
                         (int) $propertyId,
@@ -62,6 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$queryFailed) {
                         $eventType,
                         $severity,
                         isset($_POST['whatsapp_enabled']) ? 1 : 0,
+                        isset($_POST['telegram_enabled']) ? 1 : 0,
                     ]
                 );
                 $actionMessage = 'The alert rule has been saved.';
@@ -176,7 +179,8 @@ try {
     [$propertyScope, $propertyParameters] = sentrixPropertyScope($currentUser);
     $rules = SentrixDatabase::fetchAll(
         $pdo,
-        "SELECT ar.id, ar.event_type, ar.severity, ar.enabled, ar.whatsapp_enabled, p.id AS property_id, p.name AS property_name
+        "SELECT ar.id, ar.event_type, ar.severity, ar.enabled, ar.whatsapp_enabled, ar.telegram_enabled,
+                p.id AS property_id, p.name AS property_name
          FROM alert_rules ar
          INNER JOIN properties p ON p.id = ar.property_id
          WHERE p.deleted_at IS NULL AND {$propertyScope}
@@ -225,6 +229,7 @@ foreach ($alerts as $alertSummary) {
             <label class="field"><span>Detection category</span><select name="event_type" required><?php foreach ($eventTypes as $eventType => $label): ?><option value="<?= htmlspecialchars($eventType, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?></option><?php endforeach; ?></select></label>
             <label class="field"><span>Severity</span><select name="severity" required><?php foreach ($severityLevels as $severity): ?><option value="<?= htmlspecialchars($severity, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars(ucfirst($severity), ENT_QUOTES, 'UTF-8') ?></option><?php endforeach; ?></select></label>
             <label class="preference-check"><input type="checkbox" name="whatsapp_enabled" value="1"><span>Send WhatsApp template with evidence link</span></label>
+            <label class="preference-check"><input type="checkbox" name="telegram_enabled" value="1"><span>Send Telegram alert</span></label>
             <button class="button primary" type="submit">Save rule</button>
         </form>
     </section>
@@ -240,13 +245,14 @@ foreach ($alerts as $alertSummary) {
     <section class="card panel" style="margin-top:16px">
         <div class="panel-header"><h2>Configured rules</h2></div>
         <?php if (!$rules): ?><p class="empty-state">No alert rules are configured. New detections will be recorded as informational events only.</p><?php else: ?>
-            <div class="card table-wrap"><table class="data-table"><thead><tr><th>Property</th><th>Detection</th><th>Severity</th><th>WhatsApp</th><th>Status</th><th></th></tr></thead><tbody>
+            <div class="card table-wrap"><table class="data-table"><thead><tr><th>Property</th><th>Detection</th><th>Severity</th><th>WhatsApp</th><th>Telegram</th><th>Status</th><th></th></tr></thead><tbody>
             <?php foreach ($rules as $rule): ?>
                 <tr>
                     <td><?= htmlspecialchars($rule['property_name'], ENT_QUOTES, 'UTF-8') ?></td>
                     <td><?= htmlspecialchars($eventTypes[$rule['event_type']] ?? $rule['event_type'], ENT_QUOTES, 'UTF-8') ?></td>
                     <td><span class="status-pill <?= $alertSeverityClasses[$rule['severity']] ?? '' ?>"><?= htmlspecialchars(ucfirst($rule['severity']), ENT_QUOTES, 'UTF-8') ?></span></td>
                     <td><?= (int) $rule['whatsapp_enabled'] === 1 ? 'Enabled' : 'Off' ?></td>
+                    <td><?= (int) $rule['telegram_enabled'] === 1 ? 'Enabled' : 'Off' ?></td>
                     <td><?= (int) $rule['enabled'] === 1 ? 'Active' : 'Paused' ?></td>
                     <td><form method="post" action="?page=alerts"><input type="hidden" name="csrf_token" value="<?= htmlspecialchars(sentrixCsrfToken(), ENT_QUOTES, 'UTF-8') ?>"><input type="hidden" name="action" value="toggle_rule"><input type="hidden" name="rule_id" value="<?= (int) $rule['id'] ?>"><button class="text-button" type="submit"><?= (int) $rule['enabled'] === 1 ? 'Pause' : 'Activate' ?></button></form></td>
                 </tr>

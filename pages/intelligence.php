@@ -123,6 +123,8 @@ try {
                     status.textContent = result.status;
                     status.className = 'status-pill ' + (result.status === 'PASS' ? 'online' : (result.status === 'FAIL' ? 'critical' : 'warning'));
                     detail.textContent = result.detail || '';
+                    if (result.http_status) detail.textContent += ' (HTTP ' + result.http_status + ')';
+                    if (result.api_error) detail.textContent += ' — ' + result.api_error;
                     row.append(label, status, detail);
                     diagnosticGrid.appendChild(row);
                 });
@@ -181,8 +183,35 @@ try {
 
         try {
             const response = await fetch('api/analyze_image.php', { method: 'POST', body: new FormData(form) });
-            const payload = await response.json();
+            let payload = await response.json();
             if (!response.ok || !payload.success) throw new Error(payload.error || 'Image analysis failed.');
+            if (payload.status === 'queued') {
+                source.textContent = 'Queued for background analysis';
+                for (let attempt = 0; attempt < 120; attempt += 1) {
+                    await new Promise((resolve) => window.setTimeout(resolve, 1500));
+                    const statusResponse = await fetch(
+                        'api/analysis_result.php?analysis_id=' + encodeURIComponent(payload.analysis_id),
+                        { headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' }
+                    );
+                    const statusPayload = await statusResponse.json();
+                    if (!statusResponse.ok || !statusPayload.success) {
+                        throw new Error(statusPayload.error || 'Could not retrieve analysis status.');
+                    }
+                    if (statusPayload.status === 'failed') {
+                        throw new Error(statusPayload.error || 'Image analysis failed after retries.');
+                    }
+                    if (statusPayload.status === 'completed') {
+                        payload = statusPayload;
+                        break;
+                    }
+                    if (!['queued', 'processing'].includes(statusPayload.status)) {
+                        throw new Error('Analysis returned an unexpected status.');
+                    }
+                    if (attempt === 119) {
+                        throw new Error('Analysis is still pending. Check Recent analyses in a moment.');
+                    }
+                }
+            }
 
             const analysis = payload.analysis;
             status.className = 'status-pill online';

@@ -9,6 +9,8 @@ CREATE TABLE IF NOT EXISTS users (
     status ENUM('active', 'invited', 'suspended') NOT NULL DEFAULT 'active',
     phone_number VARCHAR(20) NULL,
     whatsapp_opt_in TINYINT(1) NOT NULL DEFAULT 0,
+    telegram_chat_id VARCHAR(64) NULL,
+    telegram_opt_in TINYINT(1) NOT NULL DEFAULT 0,
     email_verified_at DATETIME NULL,
     last_login_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -95,6 +97,7 @@ CREATE TABLE IF NOT EXISTS events (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     property_id BIGINT UNSIGNED NOT NULL,
     device_id BIGINT UNSIGNED NULL,
+    face_profile_id BIGINT UNSIGNED NULL,
     created_by BIGINT UNSIGNED NULL,
     reviewed_by BIGINT UNSIGNED NULL,
     event_type VARCHAR(80) NOT NULL,
@@ -113,6 +116,7 @@ CREATE TABLE IF NOT EXISTS events (
     UNIQUE KEY uq_events_external_reference (external_reference),
     KEY idx_events_property_occurred (property_id, occurred_at),
     KEY idx_events_device_occurred (device_id, occurred_at),
+    KEY idx_events_face_profile (face_profile_id),
     KEY idx_events_severity_status (severity, resolution_status),
     KEY idx_events_source_occurred (source, occurred_at),
     KEY idx_events_reviewed_by (reviewed_by),
@@ -170,6 +174,7 @@ CREATE TABLE IF NOT EXISTS image_analyses (
     description TEXT NULL,
     person_count INT UNSIGNED NULL,
     detected_objects JSON NULL,
+    observations JSON NULL,
     confidence_values JSON NULL,
     raw_response JSON NULL,
     processing_error TEXT NULL,
@@ -204,6 +209,7 @@ CREATE TABLE IF NOT EXISTS alert_rules (
     severity ENUM('informational', 'low', 'medium', 'high', 'critical') NOT NULL DEFAULT 'medium',
     enabled TINYINT(1) NOT NULL DEFAULT 1,
     whatsapp_enabled TINYINT(1) NOT NULL DEFAULT 0,
+    telegram_enabled TINYINT(1) NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
@@ -253,7 +259,7 @@ CREATE TABLE IF NOT EXISTS notification_logs (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     alert_id BIGINT UNSIGNED NULL,
     recipient_user_id BIGINT UNSIGNED NULL,
-    channel ENUM('in_app', 'whatsapp', 'email', 'sms', 'push', 'webhook') NOT NULL,
+    channel ENUM('in_app', 'whatsapp', 'telegram', 'email', 'sms', 'push', 'webhook') NOT NULL,
     recipient_address VARCHAR(255) NULL,
     provider VARCHAR(80) NULL,
     provider_message_id VARCHAR(190) NULL,
@@ -296,6 +302,48 @@ CREATE TABLE IF NOT EXISTS audit_logs (
         REFERENCES properties (id) ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS auth_login_attempts (
+    throttle_key CHAR(64) NOT NULL,
+    failure_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+    window_started_at DATETIME NOT NULL,
+    locked_until DATETIME NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (throttle_key),
+    KEY idx_auth_login_attempts_updated (updated_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS background_jobs (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    job_type VARCHAR(60) NOT NULL,
+    payload JSON NOT NULL,
+    dedupe_key VARCHAR(190) NOT NULL,
+    status ENUM('queued', 'running', 'completed', 'failed') NOT NULL DEFAULT 'queued',
+    attempts SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+    max_attempts SMALLINT UNSIGNED NOT NULL DEFAULT 5,
+    available_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    locked_at DATETIME NULL,
+    completed_at DATETIME NULL,
+    last_error VARCHAR(1000) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_background_jobs_dedupe (dedupe_key),
+    KEY idx_background_jobs_ready (status, available_at, id),
+    KEY idx_background_jobs_locked (status, locked_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS device_request_nonces (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    device_id BIGINT UNSIGNED NOT NULL,
+    nonce CHAR(32) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_device_request_nonce (device_id, nonce),
+    KEY idx_device_request_nonces_created (created_at),
+    CONSTRAINT fk_device_request_nonces_device FOREIGN KEY (device_id)
+        REFERENCES devices (id) ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS user_settings (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     user_id BIGINT UNSIGNED NOT NULL,
@@ -304,6 +352,8 @@ CREATE TABLE IF NOT EXISTS user_settings (
     email_notifications_enabled TINYINT(1) NOT NULL DEFAULT 1,
     whatsapp_notifications_enabled TINYINT(1) NOT NULL DEFAULT 0,
     whatsapp_minimum_severity ENUM('informational', 'low', 'medium', 'high', 'critical') NOT NULL DEFAULT 'high',
+    telegram_notifications_enabled TINYINT(1) NOT NULL DEFAULT 0,
+    telegram_minimum_severity ENUM('informational', 'low', 'medium', 'high', 'critical') NOT NULL DEFAULT 'high',
     push_notifications_enabled TINYINT(1) NOT NULL DEFAULT 1,
     critical_alert_sound_enabled TINYINT(1) NOT NULL DEFAULT 1,
     privacy_safe_thumbnails_enabled TINYINT(1) NOT NULL DEFAULT 1,
@@ -315,3 +365,25 @@ CREATE TABLE IF NOT EXISTS user_settings (
     CONSTRAINT fk_user_settings_user FOREIGN KEY (user_id)
         REFERENCES users (id) ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS face_profiles (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    property_id BIGINT UNSIGNED NOT NULL,
+    display_name VARCHAR(120) NOT NULL,
+    encrypted_embedding MEDIUMBLOB NOT NULL,
+    embedding_nonce VARBINARY(12) NOT NULL,
+    embedding_tag VARBINARY(16) NOT NULL,
+    consent_at DATETIME NOT NULL,
+    enrolled_by BIGINT UNSIGNED NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_face_profiles_property_created (property_id, created_at),
+    CONSTRAINT fk_face_profiles_property FOREIGN KEY (property_id)
+        REFERENCES properties (id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_face_profiles_enrolled_by FOREIGN KEY (enrolled_by)
+        REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE events
+    ADD CONSTRAINT fk_events_face_profile FOREIGN KEY (face_profile_id)
+        REFERENCES face_profiles (id) ON UPDATE CASCADE ON DELETE SET NULL;

@@ -58,5 +58,6 @@ header('Content-Type: ' . $image['mime_type']);
 header('Content-Length: ' . filesize($path));
 header('Content-Disposition: inline; filename="security-evidence"');
 header('Cache-Control: private, no-store, max-age=0');
+header('Referrer-Policy: no-referrer');
 header('X-Content-Type-Options: nosniff');
 readfile($path);
