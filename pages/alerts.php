@@ -254,12 +254,8 @@ foreach ($alerts as $alertSummary) {
             <label class="field"><span>Property</span><select name="property_id" required><option value="">Select a property</option><?php foreach ($manageableProperties as $property): ?><option value="<?= (int) $property['id'] ?>"><?= htmlspecialchars($property['name'], ENT_QUOTES, 'UTF-8') ?></option><?php endforeach; ?></select></label>
             <label class="field"><span>Detection category</span><select name="event_type" required><?php foreach ($eventTypes as $eventType => $label): ?><option value="<?= htmlspecialchars($eventType, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?></option><?php endforeach; ?></select></label>
             <label class="field"><span>Severity</span><select name="severity" required><?php foreach ($severityLevels as $severity): ?><option value="<?= htmlspecialchars($severity, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars(ucfirst($severity), ENT_QUOTES, 'UTF-8') ?></option><?php endforeach; ?></select></label>
-<<<<<<< HEAD
             <label class="preference-check"><input type="checkbox" name="whatsapp_enabled" value="1"><span>Send WhatsApp template with evidence link</span></label>
             <label class="preference-check"><input type="checkbox" name="telegram_enabled" value="1"><span>Send Telegram alert</span></label>
-=======
-            <label class="preference-check"><input type="checkbox" name="whatsapp_enabled" value="1"><span>Enable WhatsApp template notification for this event type</span></label>
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
             <button class="button primary" type="submit">Save rule</button>
         </form>
     </section>

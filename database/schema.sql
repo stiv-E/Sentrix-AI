@@ -412,7 +412,6 @@ CREATE TABLE IF NOT EXISTS user_settings (
         REFERENCES users (id) ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-<<<<<<< HEAD
 CREATE TABLE IF NOT EXISTS face_profiles (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     property_id BIGINT UNSIGNED NOT NULL,
@@ -434,7 +433,6 @@ CREATE TABLE IF NOT EXISTS face_profiles (
 ALTER TABLE events
     ADD CONSTRAINT fk_events_face_profile FOREIGN KEY (face_profile_id)
         REFERENCES face_profiles (id) ON UPDATE CASCADE ON DELETE SET NULL;
-=======
 CREATE TABLE IF NOT EXISTS property_notification_recipients (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     property_id BIGINT UNSIGNED NOT NULL,
@@ -473,4 +471,3 @@ CREATE TABLE IF NOT EXISTS property_monitoring_settings (
     CONSTRAINT fk_monitoring_settings_updated_by FOREIGN KEY (updated_by)
         REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
