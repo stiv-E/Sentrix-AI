@@ -13,12 +13,10 @@ $eventTypes = [
     'vehicle_presence' => 'Vehicle observed',
     'object_observed' => 'Object observed',
     'image_analysis' => 'Any analyzed image',
-<<<<<<< HEAD
     'unknown_face' => 'Unrecognized face (manual verification required)',
     'restricted_area_loitering' => 'DEMO · Restricted-area loitering',
     'face_obscuration' => 'DEMO · Face covering or facial obstruction',
     'camera_tampering' => 'DEMO · Camera obstruction or tampering',
-=======
     'motion_detected' => 'Device motion event',
     'manual_capture' => 'Device manual capture event',
     'sensor_event' => 'Device sensor event',
@@ -29,7 +27,6 @@ $eventTypes = [
     'camera_tampering' => 'Camera tampering (not currently generated)',
     'camera_offline' => 'Camera offline (not currently generated)',
     'ai_analysis_failure' => 'Critical AI-analysis failure (not currently generated)',
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
 ];
 $severityLevels = ['informational', 'low', 'medium', 'high', 'critical'];
 

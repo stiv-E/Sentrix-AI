@@ -195,10 +195,6 @@ try {
     $reply = $result['reply'];
     analystRespond(200, ['success' => true, 'reply' => $reply]);
 } catch (Throwable $exception) {
-<<<<<<< HEAD
-    error_log('SENTRIX analyst chat failed (' . get_class($exception) . ').');
-    analystRespond(502, ['success' => false, 'error' => 'Analyst chat could not complete the request.']);
-=======
     error_log('SENTRIX analyst chat failed: ' . $exception->getMessage());
     $payload = ['success' => false, 'error' => 'Analyst chat could not complete the request.'];
     if ($exception instanceof GroqApiException) {
@@ -208,5 +204,4 @@ try {
         $payload['error'] = $exception->getMessage();
     }
     analystRespond(502, $payload);
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
 }

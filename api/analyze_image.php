@@ -89,10 +89,6 @@ try {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-<<<<<<< HEAD
-    error_log('SENTRIX manual image analysis failed (' . get_class($exception) . ').');
-    respond(503, ['success' => false, 'error' => 'Image analysis is temporarily unavailable.']);
-=======
 
     $payload = [
         'success' => false,
@@ -107,5 +103,4 @@ try {
         $payload['error'] = 'The selected AI provider credentials are not configured.';
     }
     respond($pdo instanceof PDO ? 502 : 503, $payload);
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
 }

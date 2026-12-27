@@ -1,4 +1,5 @@
 #include <WiFi.h>
+#include <ESPmDNS.h>
 #include <HTTPClient.h>
 #include <Wire.h>
 #include <Adafruit_VL53L0X.h>
@@ -6,7 +7,7 @@
 #include <Adafruit_SSD1306.h>
 #include "esp_system.h"
 #include "sentrix_secrets.h"
-
+ 
 static const uint8_t I2C_SDA_PIN = 21;
 static const uint8_t I2C_SCL_PIN = 22;
 static const uint8_t RED_LED_PIN = 25;
@@ -17,8 +18,11 @@ static const uint16_t TRIGGER_DISTANCE_MM = 1000;
 static const uint16_t REARM_HYSTERESIS_MM = 150;
 static const uint8_t REQUIRED_CONSECUTIVE_READINGS = 2;
 static const uint8_t MAX_FACE_RECOGNITION_ATTEMPTS = 4;
+static const char *CAMERA_MDNS_HOSTNAME = "sentrix-camera";
 static const unsigned long SENSOR_POLL_INTERVAL_MS = 100;
 static const unsigned long WIFI_RETRY_INTERVAL_MS = 10000;
+static const unsigned long CAMERA_MDNS_RETRY_INTERVAL_MS = 5000;
+static const unsigned long CAMERA_MDNS_REFRESH_INTERVAL_MS = 30000;
 static const unsigned long TRIGGER_RETRY_INTERVAL_MS = 2000;
 static const unsigned long RESULT_POLL_INTERVAL_MS = 500;
 static const unsigned long RESULT_TIMEOUT_MS = 150000;
@@ -38,21 +42,82 @@ static unsigned long resultStartedAtMs = 0;
 static unsigned long buzzerStopAtMs = 0;
 static bool triggerPending = false;
 static bool resultPending = false;
+static bool cameraMdnsStarted = false;
+static bool cameraAddressResolved = false;
 static uint8_t faceRecognitionAttempt = 1;
 static char pendingTriggerId[24] = {};
 static char activeTriggerId[sizeof(pendingTriggerId)] = {};
-static String CAMERA_RESULT_URL;
+static unsigned long lastCameraMdnsAttemptMs = 0;
+static String cameraBaseUrl;
+static String cameraFallbackBaseUrl;
 
-static String makeCameraResultUrl()
+static String makeCameraBaseUrl(const char *captureUrl)
 {
-    String url = CAMERA_CAPTURE_URL;
+    String url = captureUrl;
     const String capturePath = "/capture";
     if (!url.endsWith(capturePath)) {
         return "";
     }
 
     url.remove(url.length() - capturePath.length());
-    return url + "/result";
+    return url;
+}
+
+static void invalidateCameraAddress()
+{
+    cameraAddressResolved = false;
+    cameraBaseUrl = cameraFallbackBaseUrl;
+}
+
+static void startCameraMdns()
+{
+    if (cameraMdnsStarted) {
+        MDNS.end();
+    }
+
+    cameraMdnsStarted = MDNS.begin("sentrix-devkit");
+    cameraAddressResolved = false;
+    lastCameraMdnsAttemptMs = millis() - CAMERA_MDNS_RETRY_INTERVAL_MS;
+    cameraBaseUrl = cameraFallbackBaseUrl;
+    if (!cameraMdnsStarted) {
+        Serial.println("Could not start mDNS; using CAMERA_CAPTURE_URL fallback.");
+    }
+}
+
+static bool resolveCameraBaseUrl()
+{
+    if (WiFi.status() != WL_CONNECTED) {
+        return false;
+    }
+
+    const unsigned long now = millis();
+    if (cameraAddressResolved
+        && now - lastCameraMdnsAttemptMs < CAMERA_MDNS_REFRESH_INTERVAL_MS) {
+        return true;
+    }
+    if (now - lastCameraMdnsAttemptMs < CAMERA_MDNS_RETRY_INTERVAL_MS) {
+        return cameraBaseUrl.length() > 0;
+    }
+
+    lastCameraMdnsAttemptMs = now;
+    if (cameraMdnsStarted) {
+        const IPAddress address = MDNS.queryHost(CAMERA_MDNS_HOSTNAME, 1500);
+        if (address != IPAddress(0, 0, 0, 0)) {
+            cameraBaseUrl = "http://" + address.toString();
+            cameraAddressResolved = true;
+            Serial.printf("Resolved camera mDNS to %s.\n", address.toString().c_str());
+            return true;
+        }
+    }
+
+    cameraAddressResolved = false;
+    cameraBaseUrl = cameraFallbackBaseUrl;
+    if (cameraBaseUrl.length() == 0) {
+        Serial.printf("Could not resolve %s.local over mDNS.\n", CAMERA_MDNS_HOSTNAME);
+        return false;
+    }
+    Serial.println("Camera mDNS unavailable; using CAMERA_CAPTURE_URL fallback.");
+    return true;
 }
 
 static void displayStatus(const char *heading, const char *message)
@@ -164,6 +229,7 @@ static bool connectToWifi()
 
     Serial.print("Connected. DevKit address: ");
     Serial.println(WiFi.localIP());
+    startCameraMdns();
     return true;
 }
 
@@ -246,10 +312,14 @@ static void sendCaptureTrigger()
     }
     lastTriggerAttemptMs = millis();
 
+    if (!resolveCameraBaseUrl()) {
+        return;
+    }
+
     HTTPClient http;
     http.setConnectTimeout(3000);
     http.setTimeout(5000);
-    if (!http.begin(CAMERA_CAPTURE_URL)) {
+    if (!http.begin(cameraBaseUrl + "/capture")) {
         Serial.println("Could not initialize the camera command request.");
         return;
     }
@@ -267,6 +337,7 @@ static void sendCaptureTrigger()
         resultPending = true;
         triggerPending = false;
     } else if (statusCode < 0) {
+        invalidateCameraAddress();
         Serial.printf("Camera connection failed (%d: %s); will retry.\n",
                       statusCode, http.errorToString(statusCode).c_str());
     } else {
@@ -292,17 +363,14 @@ static void pollCameraResult()
         return;
     }
 
-    if (CAMERA_RESULT_URL.length() == 0) {
-        resultPending = false;
-        Serial.println("CAMERA_CAPTURE_URL must end with /capture to poll results.");
-        showScanErrorStatus();
+    if (!resolveCameraBaseUrl()) {
         return;
     }
 
     HTTPClient http;
     http.setConnectTimeout(2000);
     http.setTimeout(3000);
-    const String url = CAMERA_RESULT_URL + "?trigger_id=" + String(activeTriggerId);
+    const String url = cameraBaseUrl + "/result?trigger_id=" + String(activeTriggerId);
     if (!http.begin(url)) {
         return;
     }
@@ -330,6 +398,8 @@ static void pollCameraResult()
         }
     } else if (statusCode != 202 && statusCode > 0) {
         Serial.printf("Camera result request returned HTTP %d.\n", statusCode);
+    } else if (statusCode < 0) {
+        invalidateCameraAddress();
     }
     http.end();
 }
@@ -366,10 +436,11 @@ void setup()
         showReadyStatus();
     }
 
-    CAMERA_RESULT_URL = makeCameraResultUrl();
-    if (CAMERA_RESULT_URL.length() == 0) {
-        Serial.println("Set CAMERA_CAPTURE_URL to a camera URL ending in /capture.");
+    cameraFallbackBaseUrl = makeCameraBaseUrl(CAMERA_CAPTURE_URL);
+    if (cameraFallbackBaseUrl.length() == 0) {
+        Serial.println("CAMERA_CAPTURE_URL fallback must end with /capture.");
     }
+    cameraBaseUrl = cameraFallbackBaseUrl;
 
     connectToWifi();
     lastWifiAttemptMs = millis();

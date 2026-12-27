@@ -1,10 +1,10 @@
 #pragma once
 
-#define SENTRIX_WIFI_SSID ""
-#define SENTRIX_WIFI_PASSWORD ""
-#define SENTRIX_API_BASE_URL "https://YOUR-SENTRIX-HOST"
-#define SENTRIX_DEVICE_ID "YOUR_DEVICE_ID"
-#define SENTRIX_DEVICE_TOKEN "YOUR_DEVICE_TOKEN"
+#define SENTRIX_WIFI_SSID "Biggy home"
+#define SENTRIX_WIFI_PASSWORD "Chs@16293"
+#define SENTRIX_API_BASE_URL "http://192.168.0.107:8000/"
+#define SENTRIX_DEVICE_ID "CAM-003"
+#define SENTRIX_DEVICE_TOKEN "eb884dd42e14b0ebe6664495895b84cbf457d7dac283f355fff3a09c2e789f90"
 #define SENTRIX_ROOT_CA "PASTE_YOUR_SERVER_ROOT_CA_HERE"
 
 // Verify this pin map against the exact camera board before compiling.

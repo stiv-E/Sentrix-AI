@@ -46,14 +46,168 @@ String newNonce()
     return String(nonce);
 }
 
+bool isConfiguredValue(const char *value, const char *placeholder)
+{
+    return value != nullptr
+        && value[0] != '\0'
+        && strcmp(value, placeholder) != 0;
+}
+
+bool hasTrustedRootCa()
+{
+    return strstr(SENTRIX_ROOT_CA, "-----BEGIN CERTIFICATE-----") != nullptr
+        && strstr(SENTRIX_ROOT_CA, "-----END CERTIFICATE-----") != nullptr
+        && strstr(SENTRIX_ROOT_CA, "YOUR_CA_CERTIFICATE") == nullptr
+        && strstr(SENTRIX_ROOT_CA, "PASTE_YOUR_SERVER_ROOT_CA_HERE") == nullptr;
+}
+
+bool isPrivateIpv4Host(const String &host)
+{
+    uint16_t octets[4] = {};
+    uint8_t octetIndex = 0;
+    bool hasDigit = false;
+    uint16_t current = 0;
+
+    for (size_t index = 0; index <= host.length(); ++index) {
+        const char character = index == host.length() ? '.' : host[index];
+        if (character == '.') {
+            if (!hasDigit || octetIndex >= 4) {
+                return false;
+            }
+            octets[octetIndex++] = current;
+            current = 0;
+            hasDigit = false;
+            continue;
+        }
+        if (character < '0' || character > '9') {
+            return false;
+        }
+        current = static_cast<uint16_t>(current * 10 + character - '0');
+        if (current > 255) {
+            return false;
+        }
+        hasDigit = true;
+    }
+
+    return octetIndex == 4
+        && (octets[0] == 10
+            || (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31)
+            || (octets[0] == 192 && octets[1] == 168));
+}
+
+bool isPrivateLanHttpUrl()
+{
+    String url = SENTRIX_API_BASE_URL;
+    if (!url.startsWith("http://")) {
+        return false;
+    }
+    while (url.endsWith("/")) {
+        url.remove(url.length() - 1);
+    }
+
+    String authority = url.substring(7);
+    if (
+        authority.length() == 0
+        || authority.indexOf('/') >= 0
+        || authority.indexOf('@') >= 0
+        || authority.indexOf('?') >= 0
+        || authority.indexOf('#') >= 0
+    ) {
+        return false;
+    }
+
+    const int colon = authority.indexOf(':');
+    String host = authority;
+    if (colon >= 0) {
+        if (authority.indexOf(':', colon + 1) >= 0) {
+            return false;
+        }
+        const String port = authority.substring(colon + 1);
+        if (port.length() == 0) {
+            return false;
+        }
+        uint32_t portNumber = 0;
+        for (size_t index = 0; index < port.length(); ++index) {
+            const char character = port[index];
+            if (character < '0' || character > '9') {
+                return false;
+            }
+            portNumber = portNumber * 10 + character - '0';
+            if (portNumber > 65535) {
+                return false;
+            }
+        }
+        if (portNumber == 0) {
+            return false;
+        }
+        host = authority.substring(0, colon);
+    }
+
+    return isPrivateIpv4Host(host);
+}
+
+bool isHttpsBaseUrl()
+{
+    String url = SENTRIX_API_BASE_URL;
+    if (!url.startsWith("https://")) {
+        return false;
+    }
+    while (url.endsWith("/")) {
+        url.remove(url.length() - 1);
+    }
+    const String authority = url.substring(8);
+    return authority.length() > 0
+        && authority.indexOf('/') < 0
+        && authority.indexOf('@') < 0
+        && authority.indexOf('?') < 0
+        && authority.indexOf('#') < 0
+        && authority.indexOf(' ') < 0;
+}
+
 bool validPrivateConfiguration()
 {
-    return strlen(SENTRIX_WIFI_SSID) > 0
-        && strlen(SENTRIX_WIFI_PASSWORD) > 0
-        && strncmp(SENTRIX_API_BASE_URL, "https://", 8) == 0
-        && strcmp(SENTRIX_DEVICE_ID, "YOUR_DEVICE_ID") != 0
-        && strcmp(SENTRIX_DEVICE_TOKEN, "YOUR_DEVICE_TOKEN") != 0
-        && strstr(SENTRIX_ROOT_CA, "BEGIN CERTIFICATE") != nullptr;
+    const bool validTransport = isPrivateLanHttpUrl()
+        || (isHttpsBaseUrl() && hasTrustedRootCa());
+    return isConfiguredValue(SENTRIX_WIFI_SSID, "YOUR_WIFI_SSID")
+        && isConfiguredValue(SENTRIX_WIFI_PASSWORD, "YOUR_WIFI_PASSWORD")
+        && isConfiguredValue(SENTRIX_DEVICE_ID, "YOUR_DEVICE_ID")
+        && isConfiguredValue(SENTRIX_DEVICE_TOKEN, "YOUR_DEVICE_TOKEN")
+        && validTransport;
+}
+
+void printConfigurationErrors()
+{
+    if (!isConfiguredValue(SENTRIX_WIFI_SSID, "YOUR_WIFI_SSID")) {
+        Serial.println("Set SENTRIX_WIFI_SSID in sentrix_config.h.");
+    }
+    if (!isConfiguredValue(SENTRIX_WIFI_PASSWORD, "YOUR_WIFI_PASSWORD")) {
+        Serial.println("Set SENTRIX_WIFI_PASSWORD in sentrix_config.h.");
+    }
+    if (!isConfiguredValue(SENTRIX_DEVICE_ID, "YOUR_DEVICE_ID")) {
+        Serial.println("Set SENTRIX_DEVICE_ID in sentrix_config.h.");
+    }
+    if (!isConfiguredValue(SENTRIX_DEVICE_TOKEN, "YOUR_DEVICE_TOKEN")) {
+        Serial.println("Set SENTRIX_DEVICE_TOKEN in sentrix_config.h.");
+    }
+    if (!isPrivateLanHttpUrl() && !isHttpsBaseUrl()) {
+        Serial.println("Use HTTPS, or HTTP with a private LAN IPv4 origin such as http://192.168.1.25:8000.");
+    } else if (isHttpsBaseUrl() && !hasTrustedRootCa()) {
+        Serial.println("Set SENTRIX_ROOT_CA to the trusted PEM CA certificate for the HTTPS server.");
+    }
+}
+
+bool beginSentrixRequest(
+    HTTPClient &http,
+    WiFiClient &plainClient,
+    WiFiClientSecure &tlsClient,
+    const String &url
+)
+{
+    if (url.startsWith("https://")) {
+        tlsClient.setCACert(SENTRIX_ROOT_CA);
+        return http.begin(tlsClient, url);
+    }
+    return http.begin(plainClient, url);
 }
 
 bool connectWifi()
@@ -145,11 +299,11 @@ void addAuthenticationHeaders(HTTPClient &http, const String &captureId = "")
 
 int sendHeartbeat()
 {
+    WiFiClient plainClient;
     WiFiClientSecure tls;
-    tls.setCACert(SENTRIX_ROOT_CA);
     HTTPClient http;
     const String url = sentrixBaseUrl() + "/api/device_heartbeat.php";
-    if (!http.begin(tls, url)) {
+    if (!beginSentrixRequest(http, plainClient, tls, url)) {
         Serial.println("Heartbeat request could not be initialized.");
         return -1;
     }
@@ -253,11 +407,11 @@ int uploadFrame(camera_fb_t *frame, const String &captureId)
             lastStatus = -1;
             continue;
         }
+        WiFiClient plainClient;
         WiFiClientSecure tls;
-        tls.setCACert(SENTRIX_ROOT_CA);
         HTTPClient http;
         const String url = sentrixBaseUrl() + "/api/device_event.php";
-        if (!http.begin(tls, url)) {
+        if (!beginSentrixRequest(http, plainClient, tls, url)) {
             lastStatus = -1;
             Serial.println("Image request could not be initialized.");
             continue;
@@ -303,7 +457,8 @@ void setup()
 {
     Serial.begin(115200);
     if (!validPrivateConfiguration()) {
-        Serial.println("Private configuration is incomplete. Copy sentrix_config.example.h to sentrix_config.h and fill in local settings.");
+        Serial.println("Private configuration is incomplete or invalid:");
+        printConfigurationErrors();
         return;
     }
     if (!connectWifi()) {

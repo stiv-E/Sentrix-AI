@@ -8,14 +8,9 @@ header('Cache-Control: no-store');
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'database.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'AiProviderService.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'ImageStorage.php';
-<<<<<<< HEAD
-require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'BackgroundJobs.php';
-require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'DeviceRequestAuth.php';
-=======
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'SecurityAnalysis.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'NotificationService.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'services' . DIRECTORY_SEPARATOR . 'DeviceCommunication.php';
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'Database.php';
 
 function respond(int $status, array $payload): never
@@ -58,14 +53,14 @@ if (!$hasImage) {
     }
 }
 
-<<<<<<< HEAD
 $upload = $_FILES['image'] ?? [];
 if (
     ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
     || !is_string($upload['tmp_name'] ?? null)
 ) {
     respond(400, ['success' => false, 'error' => 'A valid image upload is required.']);
-=======
+}
+
 $captureIdValue = $_SERVER['HTTP_X_SENTRIX_CAPTURE_ID']
     ?? $_POST['capture_id']
     ?? ($jsonPayload['capture_id'] ?? '');
@@ -73,7 +68,6 @@ $captureId = is_string($captureIdValue) ? trim($captureIdValue) : '';
 if (!preg_match('/^[A-Za-z0-9._-]{1,120}$/', $captureId)) {
     sentrixFinishDeviceCommunication($pdo, $communicationId, 'rejected', 422, 'Invalid capture identifier.');
     respond(422, ['success' => false, 'error' => 'A unique capture_id or X-Sentrix-Capture-ID is required.']);
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
 }
 try {
     $authenticatedRequest = sentrixVerifyDeviceRequest(
@@ -100,41 +94,6 @@ if (strlen($firmwareVersion) > 80) {
     respond(422, ['success' => false, 'error' => 'Firmware version must be at most 80 characters.']);
 }
 
-<<<<<<< HEAD
-$hasStreamUrl = array_key_exists('stream_url', $_POST);
-$streamUrl = trim((string) ($_POST['stream_url'] ?? ''));
-if ($streamUrl !== '') {
-    $streamParts = parse_url($streamUrl);
-    $streamHost = is_array($streamParts)
-        ? filter_var($streamParts['host'] ?? '', FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
-        : false;
-    $requestHost = filter_var(
-        $_SERVER['REMOTE_ADDR'] ?? '',
-        FILTER_VALIDATE_IP,
-        FILTER_FLAG_IPV4
-    );
-    $streamQuery = is_array($streamParts) ? (string) ($streamParts['query'] ?? '') : '';
-
-    if (
-        !is_array($streamParts)
-        || ($streamParts['scheme'] ?? '') !== 'http'
-        || $streamHost === false
-        || $streamHost !== $requestHost
-        || ($streamParts['port'] ?? null) !== 81
-        || ($streamParts['path'] ?? '') !== '/stream'
-        || isset($streamParts['user'])
-        || isset($streamParts['pass'])
-        || isset($streamParts['fragment'])
-        || !preg_match('/^token=([a-f0-9]{16})$/D', $streamQuery, $streamTokenMatch)
-    ) {
-        respond(422, ['success' => false, 'error' => 'The camera stream URL is invalid.']);
-    }
-
-    $streamUrl = 'http://' . $streamHost . ':81/stream?token=' . $streamTokenMatch[1];
-}
-
-$externalReference = 'esp32:' . (int) $device['id'] . ':' . $captureId;
-=======
 $eventTypeInput = trim((string) ($hasImage
     ? ($_POST['event_type'] ?? 'motion_detected')
     : ($jsonPayload['event_type'] ?? 'motion_detected')));
@@ -179,35 +138,53 @@ if ($hasImage) {
     }
 }
 
+$hasStreamUrl = array_key_exists('stream_url', $_POST);
+$streamUrl = trim((string) ($_POST['stream_url'] ?? ''));
+if ($streamUrl !== '') {
+    $streamParts = parse_url($streamUrl);
+    $streamHost = is_array($streamParts)
+        ? filter_var($streamParts['host'] ?? '', FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
+        : false;
+    $requestHost = filter_var(
+        $_SERVER['REMOTE_ADDR'] ?? '',
+        FILTER_VALIDATE_IP,
+        FILTER_FLAG_IPV4
+    );
+    $streamQuery = is_array($streamParts) ? (string) ($streamParts['query'] ?? '') : '';
+
+    if (
+        !is_array($streamParts)
+        || ($streamParts['scheme'] ?? '') !== 'http'
+        || $streamHost === false
+        || $streamHost !== $requestHost
+        || ($streamParts['port'] ?? null) !== 81
+        || ($streamParts['path'] ?? '') !== '/stream'
+        || isset($streamParts['user'])
+        || isset($streamParts['pass'])
+        || isset($streamParts['fragment'])
+        || !preg_match('/^token=([a-f0-9]{16})$/D', $streamQuery, $streamTokenMatch)
+    ) {
+        respond(422, ['success' => false, 'error' => 'The camera stream URL is invalid.']);
+    }
+
+    $streamUrl = 'http://' . $streamHost . ':81/stream?token=' . $streamTokenMatch[1];
+}
+
 $externalReference = ($device['simulated'] ? 'simulator:' : 'esp32:')
     . (int) $device['id'] . ':' . $captureId;
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
 $existingEvent = SentrixDatabase::fetchOne(
     $pdo,
     'SELECT id, event_type, severity FROM events WHERE external_reference = ?',
     [$externalReference]
 );
 if ($existingEvent !== null) {
-<<<<<<< HEAD
-    SentrixDatabase::prepare(
-        $pdo,
-        "UPDATE devices SET connection_status = 'online', last_seen_at = CURRENT_TIMESTAMP,
-            firmware_version = COALESCE(NULLIF(?, ''), firmware_version),
-            stream_url = CASE WHEN ? = 1 THEN NULLIF(?, '') ELSE stream_url END,
-            updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-        [$firmwareVersion, $hasStreamUrl ? 1 : 0, $streamUrl, (int) $device['id']]
-    );
-=======
     sentrixFinishDeviceCommunication($pdo, $communicationId, 'duplicate', 200, 'Capture was previously received.');
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
     respond(200, [
         'success' => true,
         'acknowledged' => true,
         'duplicate' => true,
         'event_id' => (int) $existingEvent['id'],
-<<<<<<< HEAD
-        'status' => 'completed',
-        'message' => 'This capture was already processed.',
+        'message' => 'This capture was already received.',
     ]);
 }
 
@@ -243,34 +220,8 @@ try {
         "INSERT INTO image_analyses
             (event_image_id, device_id, property_id, gemini_model, status, request_id, requested_at)
          VALUES (?, ?, ?, ?, 'queued', ?, CURRENT_TIMESTAMP)",
-=======
-        'message' => 'This capture was already received.',
-    ]);
-}
-
-$image = null;
-$analysisId = null;
-$eventId = null;
-$eventOnlyAlertId = null;
-$eventOnlyRule = null;
-try {
-    $pdo->beginTransaction();
-    $eventSource = $device['simulated'] ? 'demonstration' : 'physical_device';
-    SentrixDatabase::prepare(
-        $pdo,
-        "INSERT INTO events
-            (property_id, device_id, event_type, severity, source, external_reference,
-             title, description, sensor_readings, occurred_at, resolution_status)
-         VALUES (?, ?, ?, 'informational', ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), 'unreviewed')",
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
         [
             (int) $device['property_id'],
-<<<<<<< HEAD
-            AiProviderService::selectedProvider() === 'groq'
-                ? trim(getenv('GROQ_VISION_MODEL') ?: 'qwen/qwen3.8-27b')
-                : trim(getenv('GEMINI_MODEL') ?: 'gemini-3.8-flash'),
-            $externalReference,
-=======
             (int) $device['id'],
             $hasImage ? 'motion_detected' : $eventTypeInput,
             $eventSource,
@@ -283,42 +234,10 @@ try {
                 : ($hasImage ? 'Image received; AI analysis is pending.' : 'Authenticated device event received.'),
             $sensorReadings,
             $capturedAt,
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
         ]
     );
     $eventId = (int) $pdo->lastInsertId();
 
-<<<<<<< HEAD
-    sentrixEnqueueBackgroundJob(
-        $pdo,
-        'analyze_device_image',
-        ['analysis_id' => $analysisId],
-        'analysis:' . $analysisId
-    );
-    SentrixDatabase::prepare(
-        $pdo,
-        "UPDATE devices SET connection_status = 'online', last_seen_at = CURRENT_TIMESTAMP,
-            firmware_version = COALESCE(NULLIF(?, ''), firmware_version),
-            stream_url = CASE WHEN ? = 1 THEN NULLIF(?, '') ELSE stream_url END,
-            updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-        [$firmwareVersion, $hasStreamUrl ? 1 : 0, $streamUrl, (int) $device['id']]
-    );
-    $pdo->commit();
-
-    respond(202, [
-        'success' => true,
-        'duplicate' => false,
-        'status' => 'queued',
-        'analysis_id' => $analysisId,
-        'message' => 'Capture accepted for background analysis.',
-    ]);
-} catch (InvalidArgumentException $exception) {
-    respond(400, ['success' => false, 'error' => $exception->getMessage()]);
-} catch (LengthException $exception) {
-    respond(413, ['success' => false, 'error' => $exception->getMessage()]);
-} catch (UnexpectedValueException $exception) {
-    respond(415, ['success' => false, 'error' => $exception->getMessage()]);
-=======
     if ($hasImage && is_array($upload)) {
         $image = sentrixStoreUploadedImage($pdo, $upload, null, (int) $device['id'], $capturedAt);
         SentrixDatabase::prepare(
@@ -567,15 +486,10 @@ try {
         $alertId = (int) $pdo->lastInsertId();
     }
     $pdo->commit();
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
 } catch (Throwable $exception) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-<<<<<<< HEAD
-    error_log('SENTRIX device image could not be queued (' . get_class($exception) . ').');
-    respond(503, ['success' => false, 'error' => 'Device image processing is temporarily unavailable.']);
-=======
     error_log('SENTRIX device image analysis failed: ' . $exception->getMessage());
     try {
         SentrixDatabase::prepare(
@@ -633,7 +547,6 @@ if ($alertId !== null && (int) $rule['whatsapp_enabled'] === 1 && !$device['simu
             error_log('SENTRIX failed to persist WhatsApp dispatch status: ' . $updateException->getMessage());
         }
     }
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
 }
 
 sentrixFinishDeviceCommunication($pdo, $communicationId, 'accepted', 201, 'Image and event received.');

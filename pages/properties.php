@@ -1,52 +1,8 @@
 <?php
 $properties = [];
 $propertiesLoadFailed = false;
-<<<<<<< HEAD
 $propertyError = '';
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'create_property') {
-    if (!sentrixVerifyCsrfToken($_POST['csrf_token'] ?? null)) {
-        http_response_code(400);
-        $propertyError = 'Your request expired. Refresh the page and try again.';
-    } elseif (($currentUser['role'] ?? '') !== 'owner') {
-        http_response_code(403);
-        $propertyError = 'Only the account owner can create a property.';
-    } else {
-        $name = trim((string) ($_POST['name'] ?? ''));
-        $propertyType = (string) ($_POST['property_type'] ?? '');
-        $address = trim((string) ($_POST['address'] ?? ''));
-        $allowedPropertyTypes = ['residential', 'commercial', 'institutional', 'other'];
-
-        if (
-            $name === ''
-            || strlen($name) > 160
-            || !in_array($propertyType, $allowedPropertyTypes, true)
-            || strlen($address) > 255
-        ) {
-            http_response_code(422);
-            $propertyError = 'Enter a property name, choose a property type, and keep the address to 255 characters or fewer.';
-        } else {
-            try {
-                SentrixDatabase::prepare(
-                    $pdo,
-                    'INSERT INTO properties (owner_user_id, name, property_type, address)
-                     VALUES (?, ?, ?, ?)',
-                    [
-                        (int) $currentUser['id'],
-                        $name,
-                        $propertyType,
-                        $address !== '' ? $address : null,
-                    ]
-                );
-                header('Location: ?page=properties', true, 303);
-                exit;
-            } catch (PDOException $exception) {
-                error_log('SENTRIX property creation failed: ' . $exception->getMessage());
-                $propertyError = $exception->getCode() === '23000'
-                    ? 'A property with that name already exists for your account.'
-                    : 'The property could not be created. Check the database configuration and application error log.';
-            }
-=======
 $propertyMessage = '';
 $propertyFailed = false;
 $canAddProperty = sentrixCanManageUsers($currentUser);
@@ -101,7 +57,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
             error_log('SENTRIX property creation failed: ' . $exception->getMessage());
             $propertyMessage = 'The property could not be added. Check for an existing property with the same name.';
             $propertyFailed = true;
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
         }
     }
 }
@@ -187,7 +142,6 @@ foreach ($properties as $property) {
     $propertyTotals['recipients'] += (int) $property['recipient_count'];
 }
 ?>
-<<<<<<< HEAD
 <div class="page-header"><div><h1>Properties</h1><p>Locations and camera coverage assigned to your account.</p></div></div>
 <?php if (($currentUser['role'] ?? '') === 'owner'): ?>
     <?php if ($propertyError !== ''): ?><div class="card panel auth-error" role="alert"><?= htmlspecialchars($propertyError, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
@@ -204,19 +158,15 @@ foreach ($properties as $property) {
         </form>
     </section>
 <?php endif; ?>
-=======
 <div class="page-header">
     <div><h1>Properties</h1><p>Site coverage, node health, arming schedules, and authorized alert routing.</p></div>
     <?php if ($canAddProperty): ?><a class="button primary" href="#add-property">Add Property</a><?php endif; ?>
 </div>
 <?php if ($propertyMessage !== ''): ?><div class="card panel <?= $propertyFailed ? 'auth-error' : '' ?>" role="status"><?= htmlspecialchars($propertyMessage, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
 <?php if ($propertiesLoadFailed): ?>
     <div class="card panel"><span class="eyebrow">Data unavailable</span><h2>Properties could not be loaded</h2><p>Review the application error log for the database error.</p></div>
 <?php elseif (!$properties): ?>
-<<<<<<< HEAD
     <div class="card panel"><span class="eyebrow">No properties</span><h2>No locations are assigned to your account</h2><p><?= ($currentUser['role'] ?? '') === 'owner' ? 'Create a property above, then register your ESP32 under Cameras & devices.' : 'Ask the account owner to create a property and assign it to your account.' ?></p></div>
-=======
     <div class="card panel"><span class="eyebrow">No properties</span>
         <?php if ($canAddProperty): ?>
             <h2>No live properties have been added yet</h2><p>Owners and system administrators can add a site and then register its camera nodes.</p><a class="button primary" href="#add-property">Add Property</a>
@@ -224,7 +174,6 @@ foreach ($properties as $property) {
             <h2>No locations are assigned to your account</h2><p>An owner or authorized administrator can assign an active property to your account.</p>
         <?php endif; ?>
     </div>
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
 <?php else: ?>
     <div class="metric-grid property-kpis">
         <article class="card metric-card"><div class="metric-card-top"><span>Sites</span></div><strong class="metric-value tabular-nums"><?= count($properties) ?></strong><span class="metric-meta">Authorized locations</span></article>

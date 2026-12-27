@@ -34,10 +34,10 @@ Connect the VL53L0X `VIN`/`VCC` and `GND` to the DevKit's suitable 3.3V supply a
 
 1. Install **Adafruit VL53L0X**, **Adafruit GFX Library**, and **Adafruit SSD1306** through Arduino IDE's Library Manager.
 2. Open `sentrix_esp32_devkit/sentrix_esp32_devkit.ino`.
-3. Copy `sentrix_secrets.example.h` to `sentrix_secrets.h` in the DevKit sketch folder. Set its Wi-Fi credentials, `CAMERA_CAPTURE_URL`, and `CAMERA_COMMAND_TOKEN` in that ignored local header. Reserve a stable LAN address for the camera and use `http://<camera-address>/capture`.
+3. Copy `sentrix_secrets.example.h` to `sentrix_secrets.h` in the DevKit sketch folder. Set its Wi-Fi credentials and `CAMERA_COMMAND_TOKEN` in that ignored local header. The DevKit discovers the camera as `sentrix-camera.local`; `CAMERA_CAPTURE_URL` is only a fallback if the router blocks mDNS, and can be set to `http://<camera-address>/capture`.
 4. Set the same unique, randomly generated `CAMERA_COMMAND_TOKEN` in both sketches. Do not reuse the SENTRIX device token. Do not publish configured sketches or commit real credentials.
 5. Set `TRIGGER_DISTANCE_MM` to the desired detection distance. The default is 1000 mm; `REARM_HYSTERESIS_MM` adds a 150 mm margin so the sensor re-arms only after the target has moved farther away. Two consecutive valid readings are required to trigger and to re-arm.
-6. Choose the ESP32 Dev Module board and upload the sketch. Open Serial Monitor at 115200 baud to check sensor, Wi-Fi, and command status.
+6. Choose the ESP32 Dev Module board and upload the sketch. Open Serial Monitor at 115200 baud to check sensor, Wi-Fi, and command status. Upload the camera sketch first so it advertises `sentrix-camera.local`; both boards must be on the same Wi-Fi network/subnet. mDNS relies on multicast, which some guest networks or access points block. If discovery fails, allow multicast between the boards or reserve the camera's DHCP address and configure the fallback URL.
 
 When an object enters the configured range, the DevKit turns on red and sends a trigger, retrying the same ID until the camera accepts it. It then polls the camera's authenticated port 80 `/result` endpoint. An unknown result causes up to three additional fresh captures (four attempts total for that ToF trigger); intermediate unknowns are not recorded as events and do not create alerts. A match at any attempt turns on green. Only after the fourth attempt remains unknown does SENTRIX record the unknown-face event/alert and the DevKit sound the buzzer. After a match, the DevKit waits for the target to leave the re-arm range before accepting another ToF trigger. The OLED displays the current state. The camera's `/capture` and `/result` endpoints use the shared command token; the MJPEG stream remains on port 81. Keep these services on a trusted LAN and do not forward either port to the public internet.
 
@@ -50,6 +50,7 @@ The onboard flash LED on GPIO4 lights for 150 ms before each capture. It draws e
 Start the PHP server bound to the computer's network interfaces:
 
 ```powershell
+$env:Path += ";C:\xampp\php"
 php -S 0.0.0.0:8000 -t public public/router.php
 ```
 

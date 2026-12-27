@@ -358,7 +358,6 @@ $deviceStatusClasses = [
 ];
 ?>
 <div class="page-header">
-<<<<<<< HEAD
     <div><h1>Cameras &amp; devices</h1><p>Register ESP32 cameras and view their latest reported connection status.</p></div>
     <?php if ($manageableProperties): ?>
         <button class="button primary" id="deviceRegistrationToggle" type="button" aria-controls="deviceRegistration" aria-expanded="<?= $deviceError !== '' ? 'true' : 'false' ?>"><?= $deviceError !== '' ? 'Cancel' : 'Add device' ?></button>
@@ -385,9 +384,7 @@ $deviceStatusClasses = [
             <label class="field"><span>Model (optional)</span><input type="text" name="model" maxlength="120"></label>
             <button class="button primary" type="submit">Register device</button>
         </form>
-=======
-    <div><h1>Cameras &amp; devices</h1><p>Provision cameras, manage per-device credentials, and review authenticated connection activity.</p></div>
-</div>
+    </section>
 <?php if ($deviceNotice !== ''): ?><div class="card panel" role="status"><?= htmlspecialchars($deviceNotice, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
 <?php if ($deviceError !== ''): ?><div class="card panel auth-error" role="alert"><?= htmlspecialchars($deviceError, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
 
@@ -405,8 +402,8 @@ $deviceStatusClasses = [
         <label class="field" for="firmwareConfigText">Copy this template into your private <code>sentrix_config.h</code>; fill in Wi-Fi and HTTPS CA settings on your computer.</label>
         <textarea id="firmwareConfigText" rows="7" readonly><?= htmlspecialchars($firmwareConfigText, ENT_QUOTES, 'UTF-8') ?></textarea>
         <button type="button" class="button secondary" data-copy-config>Copy firmware configuration</button>
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
     </section>
+<?php endif; ?>
 <?php endif; ?>
 
 <section class="card panel">

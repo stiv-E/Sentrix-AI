@@ -7,6 +7,83 @@ from unittest.mock import patch
 import numpy as np
 
 from face_service import app as face_app
+from face_service.calibrate_threshold import analyze_embeddings, cosine_similarity
+
+
+class FaceThresholdCalibrationTests(unittest.TestCase):
+    @staticmethod
+    def vector(index):
+        embedding = [0.0] * 128
+        embedding[index] = 1.0
+        return embedding
+
+    def test_candidate_splits_genuine_and_unknown_probe_scores(self):
+        gallery = {"person-01": self.vector(0)}
+        probes = [
+            ("person-01", self.vector(0)),
+            (None, self.vector(1)),
+        ]
+
+        result = analyze_embeddings(gallery, probes)
+
+        self.assertEqual(result.genuine_count, 1)
+        self.assertEqual(result.unknown_count, 1)
+        self.assertAlmostEqual(result.candidate_threshold, 0.5)
+
+    def test_overlapping_scores_do_not_produce_a_candidate(self):
+        gallery = {"person-01": self.vector(0)}
+        probes = [
+            ("person-01", self.vector(0)),
+            (None, self.vector(0)),
+        ]
+
+        result = analyze_embeddings(gallery, probes)
+
+        self.assertIsNone(result.candidate_threshold)
+        self.assertIn("overlap", result.reason)
+
+    def test_genuine_probe_misidentified_by_another_gallery_entry_is_reported(self):
+        gallery = {
+            "person-01": self.vector(0),
+            "person-02": self.vector(1),
+        }
+        probes = [("person-01", self.vector(1))]
+
+        result = analyze_embeddings(gallery, probes)
+
+        self.assertEqual(result.misidentified_count, 1)
+        self.assertIsNone(result.candidate_threshold)
+
+    def test_ambiguous_genuine_probe_does_not_produce_a_candidate(self):
+        near_match = [0.9999, 0.01414] + [0.0] * 126
+        gallery = {"person-01": self.vector(0), "person-02": near_match}
+
+        result = analyze_embeddings(
+            gallery,
+            [("person-01", self.vector(0)), (None, self.vector(1))],
+        )
+
+        self.assertEqual(result.ambiguous_genuine_count, 1)
+        self.assertIsNone(result.candidate_threshold)
+
+    def test_candidate_outside_php_threshold_range_is_rejected(self):
+        gallery = {"person-01": self.vector(0)}
+        negative_genuine = [-0.1, 1.0] + [0.0] * 126
+        negative_unknown = [-1.0, 0.0] + [0.0] * 126
+
+        result = analyze_embeddings(
+            gallery,
+            [("person-01", negative_genuine), (None, negative_unknown)],
+        )
+
+        self.assertIsNone(result.candidate_threshold)
+        self.assertIn("range", result.reason)
+
+    def test_cosine_similarity_matches_php_formula(self):
+        self.assertAlmostEqual(
+            cosine_similarity(self.vector(0), self.vector(0)),
+            1.0,
+        )
 
 
 class FaceServiceTests(unittest.IsolatedAsyncioTestCase):

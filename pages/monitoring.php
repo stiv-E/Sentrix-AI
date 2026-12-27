@@ -176,7 +176,6 @@ try {
     error_log('SENTRIX monitoring query failed: ' . $exception->getMessage());
     $queryFailed = true;
 }
-<<<<<<< HEAD
 $captures = [];
 $capturesLoadFailed = false;
 try {
@@ -206,7 +205,6 @@ $demoCameras = [
 ];
 $cameraSource = $cameras !== [] ? $cameras : $demoCameras;
 $demoMode = $cameras === [];
-=======
 
 $firstVisible = null;
 foreach ($cameras as &$camera) {
@@ -246,7 +244,6 @@ foreach ($cameras as &$camera) {
     }
 }
 unset($camera);
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
 ?>
 <div class="page-header">
     <div><h1>Live monitoring</h1><p>Sector camera wall, authenticated device health, PIR state, and event triage.</p></div>

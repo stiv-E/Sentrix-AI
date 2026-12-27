@@ -1,6 +1,6 @@
 # SENTRIX ESP32-CAM integration
 
-This example sends authenticated heartbeats and JPEG snapshots to SENTRIX over HTTPS. Uploads are periodic image snapshots, not a continuous video stream. It does not claim that a camera is connected until SENTRIX receives and authenticates a request.
+This example sends authenticated heartbeats and JPEG snapshots to SENTRIX. HTTPS is supported for deployments; HTTP is allowed only for a private IPv4 address on a trusted LAN. Uploads are periodic image snapshots, not a continuous video stream. It does not claim that a camera is connected until SENTRIX receives and authenticates a request.
 
 ## Requirements and board configuration
 
@@ -16,12 +16,12 @@ The supplied pin map in `sentrix_config.example.h` is a common AI Thinker ESP32-
 1. In SENTRIX, open **Cameras & Devices**, register a camera and assign it to the correct property.
 2. Save the generated Device ID and one-time token. Rotate the token from the device row if it is lost.
 3. Copy `sentrix_config.example.h` to `sentrix_config.h` in this directory. The private file is ignored by Git and denied by the included Apache rule.
-4. Fill in the Wi-Fi SSID/password, the SENTRIX **HTTPS** base URL (origin only, without `/api`), the generated Device ID/token, and the trusted TLS root CA for your server.
+4. Fill in the Wi-Fi SSID/password, the SENTRIX base URL (origin only, without `/api`), and the generated Device ID/token. For HTTPS, configure the trusted TLS root CA. For local development only, HTTP may use a private LAN IPv4 origin such as `http://192.168.1.25:8000`; leave the CA empty in that case.
 5. Verify the camera pin map and optional motion-pin wiring. Do not copy real credentials into the example file.
 6. Select the matching ESP32 board in Arduino IDE, compile, and upload `esp32-cam.ino`.
 7. Open Serial Monitor at 115200 baud. The firmware reports Wi-Fi, heartbeat and image HTTP response codes. A successful heartbeat appears in Cameras & Devices.
 
-The API base URL should look like `https://sentrix.example.com`; the firmware adds `/api/device_heartbeat.php` and `/api/device_event.php`. The server validates device timestamps within five minutes, so the firmware synchronizes its clock before requests.
+The API base URL should look like `https://sentrix.example.com` or, for trusted-LAN development, `http://192.168.1.25:8000`; the firmware adds `/api/device_heartbeat.php` and `/api/device_event.php`. HTTP sends authentication headers without encryption, so use it only on a trusted private network and never expose the development server to the internet. The server validates device timestamps within five minutes, so the firmware synchronizes its clock before requests.
 
 ## Request behavior
 

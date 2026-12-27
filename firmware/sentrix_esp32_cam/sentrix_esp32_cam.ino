@@ -4,6 +4,7 @@
 #include <WiFi.h>
 #include <WiFiClient.h>
 #include <WiFiClientSecure.h>
+#include <ESPmDNS.h>
 #include <HTTPClient.h>
 #include "esp_http_server.h"
 #include <mbedtls/md.h>
@@ -13,6 +14,7 @@
 
 static const char *FIRMWARE_VERSION = "1.0.0";
 static const uint8_t FLASH_LED_PIN = 4;
+static const char *CAMERA_MDNS_HOSTNAME = "sentrix-camera";
 static const unsigned long FLASH_SETTLE_MS = 150;
 static const unsigned long WIFI_CONNECT_TIMEOUT_MS = 30000;
 static const uint16_t HTTP_TIMEOUT_MS = 60000;
@@ -31,6 +33,7 @@ static unsigned long lastWifiAttemptMs = 0;
 static httpd_handle_t cameraCommandServer = nullptr;
 static httpd_handle_t cameraStreamServer = nullptr;
 static char cameraStreamToken[17] = {};
+static bool cameraMdnsStarted = false;
 
 static const char *STREAM_CONTENT_TYPE = "multipart/x-mixed-replace;boundary=frame";
 static const char *STREAM_BOUNDARY = "\r\n--frame\r\n";
@@ -339,6 +342,21 @@ static bool startCameraStream()
     return true;
 }
 
+static void startCameraMdns()
+{
+    if (cameraMdnsStarted) {
+        MDNS.end();
+    }
+
+    cameraMdnsStarted = MDNS.begin(CAMERA_MDNS_HOSTNAME);
+    if (!cameraMdnsStarted) {
+        Serial.println("Could not start camera mDNS; use its current IP address.");
+        return;
+    }
+
+    Serial.printf("Camera mDNS address: http://%s.local\n", CAMERA_MDNS_HOSTNAME);
+}
+
 static bool connectToWifi()
 {
     if (WiFi.status() == WL_CONNECTED) {
@@ -364,6 +382,7 @@ static bool connectToWifi()
 
     Serial.print("Connected. ESP32 address: ");
     Serial.println(WiFi.localIP());
+    startCameraMdns();
     return true;
 }
 

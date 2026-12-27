@@ -47,11 +47,8 @@ final class WhatsAppCloudService
             $this->accessToken === ''
             || !preg_match('/^[0-9]+$/', $this->phoneNumberId)
             || !preg_match('/^v[0-9]+\.[0-9]+$/', $this->apiVersion)
-<<<<<<< HEAD
-=======
             || ($this->businessAccountId !== '' && !preg_match('/^[0-9]+$/', $this->businessAccountId))
             || !preg_match('/^[a-z]{2,3}(?:_[A-Z]{2})?$/', $this->templateLanguage)
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
         ) {
             throw new WhatsAppCloudException('WhatsApp Cloud API configuration is incomplete or invalid.');
         }
@@ -134,49 +131,6 @@ final class WhatsAppCloudService
         string $whyItMatters,
         string $recommendedAction
     ): string {
-<<<<<<< HEAD
-        if (
-            !preg_match('/^[a-z0-9_]+$/', $this->templateName)
-            || $this->templateLanguage === ''
-        ) {
-            throw new RuntimeException('WhatsApp evidence template settings are incomplete.');
-        }
-
-        return $this->sendTemplate(
-            $recipient,
-            $title,
-            $severity,
-            $property,
-            $description,
-            $this->templateName,
-            $this->templateLanguage,
-            $evidenceUrl
-        );
-    }
-
-    public function sendFaceAlertTemplate(
-        string $recipient,
-        string $title,
-        string $severity,
-        string $property,
-        string $description
-    ): string {
-        $templateName = trim(getenv('WHATSAPP_FACE_TEMPLATE_NAME') ?: '');
-        $templateLanguage = trim(getenv('WHATSAPP_FACE_TEMPLATE_LANGUAGE') ?: 'en');
-        if (!preg_match('/^[a-z0-9_]+$/', $templateName) || $templateLanguage === '') {
-            throw new RuntimeException('WhatsApp face alert template settings are incomplete.');
-        }
-
-        return $this->sendTemplate(
-            $recipient,
-            $title,
-            $severity,
-            $property,
-            $description,
-            $templateName,
-            $templateLanguage,
-            null
-=======
         $this->validateRecipient($recipient);
         foreach ([
             'Event title' => [$title, 180],
@@ -229,24 +183,36 @@ final class WhatsAppCloudService
             $this->templateName,
             $this->templateLanguage,
             $components
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
+        );
+    }
+
+    public function sendFaceAlertTemplate(
+        string $recipient,
+        string $title,
+        string $severity,
+        string $property,
+        string $description
+    ): string {
+        $templateName = trim(getenv('WHATSAPP_FACE_TEMPLATE_NAME') ?: '');
+        $templateLanguage = trim(getenv('WHATSAPP_FACE_TEMPLATE_LANGUAGE') ?: 'en');
+        if (!preg_match('/^[a-z0-9_]+$/', $templateName) || $templateLanguage === '') {
+            throw new RuntimeException('WhatsApp face alert template settings are incomplete.');
+        }
+
+        return $this->sendTemplate(
+            $recipient,
+            $title,
+            $severity,
+            $property,
+            $description,
+            $templateName,
+            $templateLanguage,
+            null
         );
     }
 
     private function sendTemplate(
         string $recipient,
-<<<<<<< HEAD
-        string $title,
-        string $severity,
-        string $property,
-        string $description,
-        string $templateName,
-        string $templateLanguage,
-        ?string $evidenceUrl
-    ): string {
-        if (!preg_match('/^\+[1-9][0-9]{7,14}$/', $recipient)) {
-            throw new InvalidArgumentException('The WhatsApp recipient number is invalid.');
-=======
         string $templateName,
         string $language,
         array $components = []
@@ -254,7 +220,6 @@ final class WhatsAppCloudService
         $this->validateRecipient($recipient);
         if (!preg_match('/^[a-z0-9_]+$/', $templateName) || $language === '') {
             throw new InvalidArgumentException('The approved WhatsApp template configuration is invalid.');
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
         }
 
         $components = [];
@@ -283,12 +248,7 @@ final class WhatsAppCloudService
             'type' => 'template',
             'template' => [
                 'name' => $templateName,
-<<<<<<< HEAD
-                'language' => ['code' => $templateLanguage],
-                'components' => $components,
-=======
                 'language' => ['code' => $language],
->>>>>>> 4995e56bb80db870515be02cca58c1b7839b9f46
             ],
         ];
         if ($components) {
